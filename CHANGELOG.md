@@ -8,6 +8,10 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+Released as the tag `v0.2.0`, staged with `yarn upload` (the release bot of ADR-021 takes over once it is set up).
+
 ### Added
 
 - **`session/revoke`: `logoutAccessSession(store, keys, prefixedAccessToken): Promise<boolean>`.** Ends the whole login an access token belongs to, from the bearer token alone: one `hGetAll` of the access hash, then `revokeSessionFamily` (one single-key `del` per member, the family key last), then a `del` of the access key (a no-op when the walk took it). Answers `false` when the token names no session (no `adminId`: the access key is still deleted), `true` otherwise. Before it, a logout without the refresh cookie could delete only the access key and the refresh session lived to its cap (1 or 30 days). The account index is left alone (its fields carry their own TTL, and `revokeAllSessions` tolerates a stale one). Takes `Pick<SessionStore, 'hGetAll' | 'sMembers' | 'del'>`.
