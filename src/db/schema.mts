@@ -40,6 +40,14 @@ export const DB_TOPOLOGIES = ['standalone', 'replica_set', 'sharded', 'cluster',
 
 export type DbTopology = (typeof DB_TOPOLOGIES)[number]
 
+/**
+ * The values of the `qpanel.invoice_frequency` enum: how often a domain or a service is invoiced. The price of an item
+ * is the amount of each invoice (EUR 10 invoiced `monthly` is 10 a month), and `one_off` is invoiced once.
+ */
+export const INVOICE_FREQUENCIES = ['monthly', 'quarterly', 'semiannual', 'annual', 'one_off'] as const
+
+export type InvoiceFrequency = (typeof INVOICE_FREQUENCIES)[number]
+
 /** `jsonb NOT NULL DEFAULT '{}'`: an object when read, JSON text when written, optional on insert. */
 type JsonObjectColumn = ColumnType<Record<string, unknown>, string | undefined, string>
 
@@ -144,8 +152,15 @@ export interface DomainTable {
   idClient: string
   /** A calendar date, `YYYY-MM-DD`. */
   expiresOn: string
-  annualFeeCents: number
-  currency: Generated<string>
+  /**
+   * The amount of each invoice, in euro cents (EUR is the only currency, ADR-019): a domain at EUR 15 a year is 1500.
+   * `CHECK (price_cents >= 0)`.
+   */
+  priceCents: number
+  /** Defaults to `annual`. */
+  invoiceFrequency: Generated<InvoiceFrequency>
+  /** Days to pay an invoice, `0` to `365`; defaults to 30. */
+  paymentTermsDays: Generated<number>
   autoRenew: Generated<boolean>
   notes: string | null
   createdAt: Timestamp
@@ -167,6 +182,13 @@ export interface ServiceTable {
   idSubdomain: string
   name: string
   port: number | null
+  /**
+   * The three billing columns are all `null` or all set (`service_billing_all_or_none`): a service with no price is not
+   * invoiced on its own. Same meaning as on `DomainTable`.
+   */
+  priceCents: number | null
+  invoiceFrequency: InvoiceFrequency | null
+  paymentTermsDays: number | null
   notes: string | null
   createdAt: Timestamp
   updatedAt: Timestamp

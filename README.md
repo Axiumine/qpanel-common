@@ -18,7 +18,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
-| `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the three enums as constants and types, the schema name |
+| `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the four enums as constants and types, the schema name |
 | `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@thedoctorweb_agency/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |

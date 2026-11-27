@@ -43,7 +43,7 @@ const PUBLIC_API: Record<string, string[]> = {
   './connection/outputs': ['buildConnectionOutputs'],
   './connection/types': ['ConnectionInputError', 'MASK'],
   './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
-  './db/schema': ['DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS'],
+  './db/schema': ['DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS', 'INVOICE_FREQUENCIES'],
   './encryption/masterKeyRing': [
     'MASTER_KEY_LENGTH',
     'MasterKeyError',

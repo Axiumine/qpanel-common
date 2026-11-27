@@ -9,7 +9,9 @@ import {
   type DbEngine,
   type DbTopology,
   type Environment,
-  ENVIRONMENTS
+  ENVIRONMENTS,
+  INVOICE_FREQUENCIES,
+  type InvoiceFrequency
 } from '../src/db/schema.mts'
 
 describe('the enums of the database', () => {
@@ -29,10 +31,15 @@ describe('the enums of the database', () => {
     expect(DB_TOPOLOGIES).toEqual(['standalone', 'replica_set', 'sharded', 'cluster', 'sentinel'])
   })
 
+  it('lists the invoice frequencies in the order of the qpanel.invoice_frequency enum', () => {
+    expect(INVOICE_FREQUENCIES).toEqual(['monthly', 'quarterly', 'semiannual', 'annual', 'one_off'])
+  })
+
   it('derives the union types from the constants', () => {
     expectTypeOf<Environment>().toEqualTypeOf<'development' | 'testing' | 'staging' | 'production'>()
     expectTypeOf<DbEngine>().toEqualTypeOf<'mongodb' | 'redis' | 'postgres' | 'mysql'>()
     expectTypeOf<DbTopology>().toEqualTypeOf<'standalone' | 'replica_set' | 'sharded' | 'cluster' | 'sentinel'>()
+    expectTypeOf<InvoiceFrequency>().toEqualTypeOf<'monthly' | 'quarterly' | 'semiannual' | 'annual' | 'one_off'>()
   })
 })
 
@@ -105,8 +112,9 @@ describe('the Database type', () => {
       idRegistrar: string
       idClient: string
       expiresOn: string
-      annualFeeCents: number
-      currency?: string | undefined
+      priceCents: number
+      invoiceFrequency?: InvoiceFrequency | undefined
+      paymentTermsDays?: number | undefined
       autoRenew?: boolean | undefined
       notes?: string | null
       createdAt?: Date | undefined
@@ -114,6 +122,32 @@ describe('the Database type', () => {
     }>()
     expectTypeOf<Insertable<Database['dbAccount']>['roles']>().toEqualTypeOf<string[] | undefined>()
     expectTypeOf<Insertable<Database['admin']>['id']>().toEqualTypeOf<number | undefined>()
+  })
+
+  it('prices a domain in euro cents with a frequency and payment terms, and has no currency', () => {
+    expectTypeOf<Selectable<Database['domain']>['priceCents']>().toEqualTypeOf<number>()
+    expectTypeOf<Selectable<Database['domain']>['invoiceFrequency']>().toEqualTypeOf<InvoiceFrequency>()
+    expectTypeOf<Selectable<Database['domain']>['paymentTermsDays']>().toEqualTypeOf<number>()
+    expectTypeOf<Selectable<Database['domain']>>().not.toHaveProperty('currency')
+    expectTypeOf<Selectable<Database['domain']>>().not.toHaveProperty('annualFeeCents')
+  })
+
+  it('makes the price, the frequency and the payment terms of a service optional, and leaves them out of an insert', () => {
+    expectTypeOf<Flat<Insertable<Database['service']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idSubdomain: string
+      name: string
+      port?: number | null
+      priceCents?: number | null
+      invoiceFrequency?: InvoiceFrequency | null
+      paymentTermsDays?: number | null
+      notes?: string | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Selectable<Database['service']>['priceCents']>().toEqualTypeOf<number | null>()
+    expectTypeOf<Selectable<Database['service']>['invoiceFrequency']>().toEqualTypeOf<InvoiceFrequency | null>()
+    expectTypeOf<Selectable<Database['service']>['paymentTermsDays']>().toEqualTypeOf<number | null>()
   })
 
   it('writes a jsonb column as text, and never lets an insert name the identity column', () => {
