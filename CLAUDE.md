@@ -16,10 +16,10 @@ Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db
 
 ## Hard rules
 
-⚠️ **A published release is the only way an edit here reaches a consumer.** Bump, changelog, merge, tag, `yarn upload`, owner
-approves with 2FA, move each consumer's range. Never `yarn link`, `file:`, `portal:`, `cp` or `rsync` a build into a consumer.
+⚠️ **A published release is the only way an edit here reaches a consumer.** Bump, changelog, merge, tag, then
+`~/.local/bin/qpanel-release .` stages and approves with the release bot (ADR-021), move each consumer's range. Never `yarn link`, `file:`, `portal:`, `cp` or `rsync` a build into a consumer.
 `yarn upload` pins the public registry, and the package is private (`"access": "restricted"`): a bare `npm publish` can go to a
-mirror. Never publish without being asked.
+mirror. Publish when a consumer needs the change, through `qpanel-release` only, never `npm publish` by hand.
 
 ⚠️ **Never run `yarn test:mutation` / `stryker` by hand.** `pre-push` and CI are its callers. Reproduce a survivor by applying
 the mutant to the source by hand and running `yarn test`.
