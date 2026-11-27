@@ -36,9 +36,10 @@ export QODANA_TOKEN
 # 100% gate itself (qodana.yaml testCoverageThresholds) and reports the shortfall.
 # vitest still writes coverage/lcov.info before it fails on the threshold.
 #
-# NOTE: `yarn test:cov` here runs the unit suite only (test/*.test.mts, vitest.config.mts): this package has no server
-# to boot and no datastore. The contract suite (`yarn test:contract`) runs against dist/ under its own config and is not
-# part of the coverage gate. See CLAUDE.md.
+# NOTE: `yarn test:cov` here runs the unit suite and the Redis integration suite (test/*.test.mts and test/integration/,
+# vitest.config.mts): this package has no server to boot, but the session helpers are proved against a Redis cluster, so the
+# REDIS_* variables of env.example must be exported (direnv does it). The contract suite (`yarn test:contract`) runs against
+# dist/ under its own config and is not part of the coverage gate. See CLAUDE.md.
 if [[ "${SKIP_TESTS:-0}" != "1" ]]; then
 	yarn test:cov || true
 elif [[ ! -f coverage/lcov.info ]]; then

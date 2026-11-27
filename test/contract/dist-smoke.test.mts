@@ -5,6 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DummyDriver, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely'
 import { describe, expect, it } from 'vitest'
 
+import { fakeEnv, FakeRedis } from '../support/fakeRedis.mts'
+
 // Repo root, resolved relative to this test file (not process.cwd()).
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -15,6 +17,11 @@ type Factory = typeof import('../../src/db/createDatabase.mts')
 type Schema = typeof import('../../src/db/schema.mts')
 type Cipher = typeof import('../../src/encryption/secretCipher.mts')
 type Ring = typeof import('../../src/encryption/masterKeyRing.mts')
+type Lifecycle = typeof import('../../src/session/lifecycle.mts')
+type Keyspace = typeof import('../../src/session/keyspace.mts')
+type Keygrip = typeof import('../../src/session/keygrip.mts')
+type Revoke = typeof import('../../src/session/revoke.mts')
+type Errors = typeof import('../../src/session/errors.mts')
 
 const loadRoles = async (): Promise<Roles> =>
   (await import(pathToFileURL(join(root, 'dist/catalogues/roles.mjs')).href)) as Roles
@@ -29,6 +36,17 @@ const loadCipher = async (): Promise<Cipher> =>
   (await import(pathToFileURL(join(root, 'dist/encryption/secretCipher.mjs')).href)) as Cipher
 const loadRing = async (): Promise<Ring> =>
   (await import(pathToFileURL(join(root, 'dist/encryption/masterKeyRing.mjs')).href)) as Ring
+
+const loadLifecycle = async (): Promise<Lifecycle> =>
+  (await import(pathToFileURL(join(root, 'dist/session/lifecycle.mjs')).href)) as Lifecycle
+const loadKeyspace = async (): Promise<Keyspace> =>
+  (await import(pathToFileURL(join(root, 'dist/session/keyspace.mjs')).href)) as Keyspace
+const loadKeygrip = async (): Promise<Keygrip> =>
+  (await import(pathToFileURL(join(root, 'dist/session/keygrip.mjs')).href)) as Keygrip
+const loadRevoke = async (): Promise<Revoke> =>
+  (await import(pathToFileURL(join(root, 'dist/session/revoke.mjs')).href)) as Revoke
+const loadErrors = async (): Promise<Errors> =>
+  (await import(pathToFileURL(join(root, 'dist/session/errors.mjs')).href)) as Errors
 
 describe('dist smoke: encryption', () => {
   it('encrypts, rotates and decrypts through the built files only', async () => {
@@ -154,5 +172,50 @@ describe('dist smoke: connection', () => {
         expect(compiled, file).not.toMatch(/\bimport\s*\(|\brequire\s*\(|\bprocess\.|\bBuffer\b/)
       }
     }
+  })
+})
+
+describe('dist smoke: session', () => {
+  it('logs in, rotates, detects a replay and revokes, through the built files only, over an in-memory store', async () => {
+    const { createSession, resolveRefreshSession, rotateSession } = await loadLifecycle()
+    const { createKeyspace } = await loadKeyspace()
+    const { revokeAllSessions } = await loadRevoke()
+    const { RefreshRefusedError } = await loadErrors()
+    const fake = new FakeRedis()
+    const env = fakeEnv(fake)
+    const keys = createKeyspace('qpanel_dev:test:smoke:')
+    const readClaims = () => Promise.resolve({ email: 'admin@example.com' })
+
+    const login = await createSession(
+      fake,
+      keys,
+      { adminId: '7', claims: { email: 'admin@example.com' }, rememberMe: false },
+      env
+    )
+    const refreshToken = `refresh:${login.refreshToken}`
+    const session = await resolveRefreshSession(fake, keys, { refreshToken, readClaims }, env)
+    const rotated = await rotateSession(fake, keys, { session }, env)
+
+    expect(rotated.refreshToken).not.toBe(login.refreshToken)
+    expect(fake.keys().every((key) => key.startsWith('qpanel_dev:test:smoke:'))).toBe(true)
+    expect(fake.keys().join()).not.toContain(login.refreshToken)
+
+    fake.advance(20_000)
+
+    const replay = await resolveRefreshSession(fake, keys, { refreshToken, readClaims }, env).catch((e: unknown) => e)
+
+    expect(replay).toBeInstanceOf(RefreshRefusedError)
+    await revokeAllSessions(fake, keys, '7')
+
+    expect(fake.keys().some((key) => key.includes(':idx:'))).toBe(false)
+  })
+
+  it('wraps and unwraps a Keygrip key set with a KEK, and refuses a different one', async () => {
+    const { readKek, rotateKeygripKeys, unwrapKeygripKeys, wrapKeygripKeys } = await loadKeygrip()
+    const kek = readKek(Buffer.alloc(32, 7).toString('base64'))
+    const set = rotateKeygripKeys([], new Date('2026-06-15T00:00:00Z'))
+
+    expect(unwrapKeygripKeys(wrapKeygripKeys(set, 1, kek), 1, kek)).toEqual(set)
+    expect(() => unwrapKeygripKeys(wrapKeygripKeys(set, 1, kek), 1, Buffer.alloc(32, 8))).toThrow()
   })
 })

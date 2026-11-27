@@ -1,0 +1,262 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { KeygripError, RateLimitError, RefreshRaceRetryError, RefreshRefusedError } from '../../src/session/errors.mts'
+import {
+  assertRedisNamespace,
+  readKek,
+  readKeygrip,
+  retireKeygrip,
+  rotateKeygrip,
+  seedKeygrip,
+  unwrapKeygripKeys
+} from '../../src/session/keygrip.mts'
+import { createKeyspace, type Keyspace } from '../../src/session/keyspace.mts'
+import { createSession, resolveRefreshSession, rotateSession } from '../../src/session/lifecycle.mts'
+import {
+  checkSetupToken,
+  deleteEmailChangeToken,
+  deleteSetupToken,
+  issueEmailChangeToken,
+  issueSetupToken,
+  readEmailChangeToken
+} from '../../src/session/oneShotTokens.mts'
+import { assertUnderRateLimit, RATE_LIMITS } from '../../src/session/rateLimit.mts'
+import { logoutSession, revokeAllSessions } from '../../src/session/revoke.mts'
+import { readAccessSession } from '../../src/session/sessionData.mts'
+import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
+
+/**
+ * The same helpers, against a real 3-master Redis Cluster as `qpanel_dev` under `qpanel_dev:test:<run>:`. What a unit
+ * test cannot show and these do: that no command spans two slots (CROSSSLOT), that every key has a TTL, that hash-field
+ * TTLs exist, and that two requests really cannot both claim one rotation.
+ */
+let run: RedisTestRun
+const claims = (email: string) => ({ email })
+const readFresh = () => Promise.resolve(claims('fresh@example.com'))
+
+beforeAll(async () => {
+  run = await openRedisTestRun()
+})
+
+afterAll(async () => {
+  await run.close()
+})
+
+/** A keyspace of its own, so one test never sees another's keys. */
+function freshKeys(): Keyspace {
+  return createKeyspace(run.fresh())
+}
+
+describe('login, refresh, rotation, replay and logout on a cluster', () => {
+  it('walks a session through its whole life', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const login = await createSession(cluster, keys, { adminId: '7', claims: claims('admin@example.com'), rememberMe: false })
+
+    // the middleware's read: the access hash, by the digest of the prefixed token
+    expect(await readAccessSession(cluster, keys, `access:${login.accessToken}`)).toEqual({
+      adminId: '7',
+      email: 'admin@example.com'
+    })
+
+    // rotation
+    const refreshToken = `refresh:${login.refreshToken}`
+    const session = await resolveRefreshSession(cluster, keys, { refreshToken, readClaims: readFresh })
+    const rotated = await rotateSession(cluster, keys, { session, presentedAccessToken: `access:${login.accessToken}` })
+
+    expect(session.claims).toEqual(claims('fresh@example.com'))
+    expect(await readAccessSession(cluster, keys, `access:${login.accessToken}`)).toBeUndefined()
+    expect(await readAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toEqual({
+      adminId: '7',
+      email: 'fresh@example.com'
+    })
+
+    // the old token: a lost race now, theft after the window (waited out by moving the tombstone's age instead of the clock)
+    await expect(resolveRefreshSession(cluster, keys, { refreshToken, readClaims: readFresh })).rejects.toBeInstanceOf(
+      RefreshRaceRetryError
+    )
+
+    const stale = await cluster.hGetAll(keys.tombstone(refreshToken))
+
+    await cluster.hSet(keys.tombstone(refreshToken), { ...stale, consumedAt: String(Number(stale['consumedAt']) - 60_000) })
+
+    const replay = await resolveRefreshSession(cluster, keys, { refreshToken, readClaims: readFresh }).catch((e: unknown) => e)
+
+    expect(replay).toBeInstanceOf(RefreshRefusedError)
+    expect(replay).toMatchObject({ reason: 'replayed', adminId: '7', familyId: session.familyId })
+    expect(await readAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toBeUndefined()
+    expect(await cluster.exists(keys.session(`refresh:${rotated.refreshToken}`))).toBe(0)
+  })
+
+  it('lets exactly one of several simultaneous refreshes of one token claim the rotation', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const login = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+    const refreshToken = `refresh:${login.refreshToken}`
+
+    const outcomes = await Promise.allSettled(
+      Array.from({ length: 8 }, () => resolveRefreshSession(cluster, keys, { refreshToken, readClaims: readFresh }))
+    )
+
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') expect(outcome.reason).toBeInstanceOf(RefreshRaceRetryError)
+    }
+  })
+
+  it('ends one session on logout and leaves the account its others', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const first = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+    const second = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: true })
+
+    expect(
+      await logoutSession(cluster, keys, {
+        prefixedRefreshToken: `refresh:${first.refreshToken}`,
+        prefixedAccessToken: `access:${first.accessToken}`
+      })
+    ).toBe(true)
+    expect(await readAccessSession(cluster, keys, `access:${first.accessToken}`)).toBeUndefined()
+    expect(await readAccessSession(cluster, keys, `access:${second.accessToken}`)).toBeDefined()
+    expect(await logoutSession(cluster, keys, { prefixedRefreshToken: `refresh:${first.refreshToken}` })).toBe(false)
+    expect(Object.keys(await cluster.hGetAll(keys.sessionIndex('7')))).toHaveLength(1)
+  })
+
+  it('revokes every session of an account, whichever slot its keys hash to', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const logins = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+      )
+    )
+
+    expect(await revokeAllSessions(cluster, keys, '7')).toBe(6)
+
+    for (const login of logins) {
+      expect(await readAccessSession(cluster, keys, `access:${login.accessToken}`)).toBeUndefined()
+      expect(await cluster.exists(keys.session(`refresh:${login.refreshToken}`))).toBe(0)
+    }
+
+    expect(await cluster.exists(keys.sessionIndex('7'))).toBe(0)
+    expect(await revokeAllSessions(cluster, keys, '7')).toBe(0)
+  })
+
+  it('gives every key a TTL, and every index field one of its own', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const login = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: true })
+    const session = await resolveRefreshSession(cluster, keys, {
+      refreshToken: `refresh:${login.refreshToken}`,
+      readClaims: readFresh
+    })
+    const rotated = await rotateSession(cluster, keys, { session })
+
+    for (const key of run.touched().filter((touched) => touched.startsWith(keys.prefix))) {
+      const ttl = await cluster.ttl(key)
+
+      // -2: the key is gone (the old pair, deleted on purpose). Anything alive has a positive TTL.
+      expect(ttl === -2 || ttl > 0, key.slice(keys.prefix.length, keys.prefix.length + 12)).toBe(true)
+    }
+
+    const [field] = await cluster.hKeys(keys.sessionIndex('7'))
+    const fieldTtl = (await cluster.hTTL(keys.sessionIndex('7'), field ?? 'missing'))?.[0] ?? 0
+
+    expect(fieldTtl).toBeGreaterThan(0)
+    expect(fieldTtl).toBeLessThanOrEqual(30 * 86_400)
+    expect(await cluster.ttl(keys.session(`refresh:${rotated.refreshToken}`))).toBeLessThanOrEqual(30 * 86_400)
+  })
+})
+
+describe('rate limits on a cluster', () => {
+  it('counts, refuses over the ceiling and arms a window that really expires', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const policy = { bucket: 'it', limit: 2, windowSeconds: 1 }
+
+    await assertUnderRateLimit(cluster, keys, policy, 'who')
+    await assertUnderRateLimit(cluster, keys, policy, 'who')
+    await expect(assertUnderRateLimit(cluster, keys, policy, 'who')).rejects.toBeInstanceOf(RateLimitError)
+
+    const key = keys.rateLimit('it', 'who')
+
+    expect(await cluster.ttl(key)).toBeGreaterThan(0)
+    expect(await cluster.ttl(key)).toBeLessThanOrEqual(1)
+
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+
+    await expect(assertUnderRateLimit(cluster, keys, policy, 'who')).resolves.toBeUndefined()
+  })
+
+  it('uses the platform limits for the reveal bucket', async () => {
+    const keys = freshKeys()
+
+    for (let i = 0; i < RATE_LIMITS.revealSecret.limit; i++)
+      await assertUnderRateLimit(run.cluster, keys, RATE_LIMITS.revealSecret, 'admin-1')
+
+    await expect(assertUnderRateLimit(run.cluster, keys, RATE_LIMITS.revealSecret, 'admin-1')).rejects.toBeInstanceOf(
+      RateLimitError
+    )
+  })
+})
+
+describe('one-shot tokens on a cluster', () => {
+  it('stores the setup token as a digest with a week of life, and deletes it', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const token = await issueSetupToken(cluster, keys)
+
+    expect(await checkSetupToken(cluster, keys, token)).toBe(true)
+    expect(await cluster.get(keys.setupToken())).not.toBe(token)
+    expect(await cluster.ttl(keys.setupToken())).toBeGreaterThan(600_000)
+    expect(await cluster.ttl(keys.setupToken())).toBeLessThanOrEqual(604_800)
+
+    await deleteSetupToken(cluster, keys)
+
+    expect(await checkSetupToken(cluster, keys, token)).toBe(false)
+  })
+
+  it('stores an email change under the digest of its token for a day, and deletes it', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const token = await issueEmailChangeToken(cluster, keys, 'new@example.com')
+
+    expect(await readEmailChangeToken(cluster, keys, token)).toBe('new@example.com')
+    expect(await cluster.ttl(keys.emailChange(token))).toBeGreaterThan(80_000)
+    expect(await cluster.ttl(keys.emailChange(token))).toBeLessThanOrEqual(86_400)
+
+    await deleteEmailChangeToken(cluster, keys, token)
+
+    expect(await readEmailChangeToken(cluster, keys, token)).toBeNull()
+  })
+})
+
+describe('the Keygrip record on a cluster', () => {
+  const kek = readKek(Buffer.alloc(32, 0x21).toString('base64'))
+
+  it('is seeded, rotated and retired, and is the one key with no TTL', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+
+    await expect(assertRedisNamespace(cluster, keys)).rejects.toBeInstanceOf(KeygripError)
+
+    const seeded = await seedKeygrip(cluster, keys, kek)
+
+    await expect(assertRedisNamespace(cluster, keys)).resolves.toBeUndefined()
+    await expect(seedKeygrip(cluster, keys, kek)).rejects.toMatchObject({ code: 'KEYGRIP_RECORD_EXISTS' })
+
+    const rotated = await rotateKeygrip(cluster, keys, kek)
+    const retired = await retireKeygrip(cluster, keys, kek, 'k1')
+
+    expect(rotated.keys.map((key) => key.id)).toEqual(['k2', 'k1'])
+    expect(retired).toMatchObject({ version: 3, keys: [rotated.keys[0]] })
+    expect(await readKeygrip(cluster, keys, kek)).toEqual(retired)
+    expect(await cluster.ttl(keys.keygrip())).toBe(-1)
+    expect(seeded.version).toBe(1)
+
+    const stored = await cluster.hGetAll(keys.keygrip())
+
+    expect(unwrapKeygripKeys(stored['wrapped'] ?? '', 3, kek)).toEqual(retired.keys)
+    expect(JSON.stringify(stored)).not.toContain(retired.keys[0]?.material ?? 'x')
+  })
+})

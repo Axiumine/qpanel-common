@@ -3,12 +3,11 @@
 qPanel shared library: DB types, encryption, session helpers, connection builders.
 
 `@thedoctorweb_agency/qpanel-common` is a **private** npmjs package, consumed by the four services and the admin SPA of qPanel. It
-has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`.
-Nothing here listens on a port, reads an environment variable or logs.
+has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`, and the
+session helpers take their Redis client as an argument. Nothing here listens on a port, reads an environment variable or logs.
 
 > **Status (0.1.0, unreleased):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
-> catalogues, and the connection-string and create-script builders. Session and rate-limit helpers land here as the phases that
-> need them arrive.
+> catalogues, the connection-string and create-script builders, and the Redis-backed session, token and rate-limit helpers.
 
 ## Modules
 
@@ -23,6 +22,14 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@thedoctorweb_agency/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
+| `@thedoctorweb_agency/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
+| `@thedoctorweb_agency/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
+| `@thedoctorweb_agency/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
+| `@thedoctorweb_agency/qpanel-common/session/revoke` | `logoutSession`, `revokeAllSessions`, `revokeSessionFamily` |
+| `@thedoctorweb_agency/qpanel-common/session/rateLimit` | `RATE_LIMITS` and `assertUnderRateLimit` |
+| `@thedoctorweb_agency/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
+| `@thedoctorweb_agency/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire |
+| `@thedoctorweb_agency/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
 
 ## Database
 
@@ -52,6 +59,102 @@ await db.destroy() // ends the pool
 - Services connect as `qpanel_<env>_app` (`DATABASE_URL`), never as the migrator.
 - A unit test that must not reach a database builds `createDatabaseFromDialect(dialect)` over Kysely's `DummyDriver` and
   asserts `query.compile().sql`.
+
+## Sessions
+
+Opaque tokens in Redis, not JWT. One tier (`admin`), one singleton account: no role, no tier in any key. Every helper takes the
+Redis client as its first argument (a structural type: the `@axiumine/koa-utils` cluster client, `createCluster` of `redis` 6,
+fits as is, which the integration tests prove) and a `Keyspace` built from `REDIS_KEY`.
+
+```ts
+import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createSession, resolveRefreshSession, rotateSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
+
+const keys = createKeyspace(process.env.REDIS_KEY) // 'qpanel_dev:': throws on anything else, a wrong environment included
+
+// login: the password is already checked, and so are assertUnderRateLimit(…, RATE_LIMITS.loginIp / loginEmail, …)
+const { accessToken, refreshToken } = await createSession(redis, keys, { adminId, claims: { email }, rememberMe })
+// the refresh service: `verifySignedRefreshToken` (koa-utils) returns 'refresh:<uuid>'
+const session = await resolveRefreshSession(redis, keys, { refreshToken: 'refresh:<uuid>', readClaims })
+const next = await rotateSession(redis, keys, { session, presentedAccessToken })
+// the resource service
+const user = await readAccessSession(redis, keys, 'access:<uuid>') // { adminId, ...claims } or undefined
+```
+
+### What it does
+
+- **Keys are digests, never tokens.** A session lives at `<REDIS_KEY><sha256 of 'access:<uuid>'>` (the digest of the **prefixed**
+  token), so a dump of Redis lists no credential. Rate-limit identities (addresses, emails) and email-change tokens are digested too.
+- **Lifetime.** Access token: a random 30 to 90 minutes. Refresh session: an absolute cap of 1 day, or 30 days with `rememberMe`
+  (only the boolean `true`), measured from the **original login** and carried through every rotation: refreshing never extends it.
+  Every key has a TTL derived from the cap, except the wrapped Keygrip record.
+- **Rotation is one-shot.** `resolveRefreshSession` meters the attempt (20 a minute per token), claims the rotation with an `INCR`
+  (two simultaneous refreshes of one token: one wins, the other gets `RefreshRaceRetryError`, code `REFRESH_RACE_RETRY`, and
+  retries with the cookie the winner set), and refuses a token past its cap by revoking its whole lineage. `rotateSession`
+  mints the new pair, leaves a **tombstone** for the consumed refresh token and deletes the old pair.
+- **Reuse detection, 10 s grace.** A consumed token presented again within `GRACE_SECONDS` (10) is a lost multi-tab race
+  (`RefreshRaceRetryError`, nothing revoked). After that it is theft: the whole lineage (`familyId`) is revoked and the caller gets
+  `RefreshRefusedError('replayed', familyId, adminId)`, the same answer as an expired token, with the ids for the audit log.
+- **Revocation.** `logoutSession` ends one session (both halves and its index field), `revokeAllSessions(adminId)` ends every
+  session of the account through its index, `revokeSessionFamily(familyId)` ends one lineage. A password or email change is
+  `revokeAllSessions`.
+- **Rate limits** (`RATE_LIMITS`, fixed window): `loginIp` 20 per 15 min, `loginEmail` 50 per hour, `refreshToken` 20 per minute,
+  `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `emailChange` 5 per hour.
+  `assertUnderRateLimit` throws `RateLimitError`.
+- **One-shot tokens.** The first-run setup token (`issueSetupToken` mints it, the service prints it once; Redis holds its SHA-256
+  for a week) and the email-change token (`email-change:<sha256>` holds the new address for 24 h). Neither check consumes the
+  token: the caller deletes it after its database write commits.
+- **Keygrip keys** (`session/keygrip`): the array of cookie-signing keys lives wrapped (AES-256-GCM, the version as AAD) under the
+  `KEYGRIP_KEK` of each service. `readKek(value)`, `readKeygrip`, `seedKeygrip`, `rotateKeygrip`, `retireKeygrip`;
+  `assertRedisNamespace` refuses to boot a service whose `REDIS_KEY` names a namespace nobody seeded. There is no compare-and-set
+  and no live reload yet: a rotation takes effect when each service next reads the record (a restart).
+
+### Cluster safety
+
+Every command takes **one key**: no multi-key command, transaction or script, so no hash tag is needed and `CROSSSLOT` cannot
+happen. The index is one hash per account with a TTL per field (`HEXPIRE`, Redis 7.4 or later; 8.10.3 here). A key that must ever
+move together with another is written `<REDIS_KEY>{<group>}:<rest>` and goes in `session/keyspace`.
+
+### Redis key shapes
+
+`<P>` is `REDIS_KEY` (`qpanel_<env>:`, with the trailing colon). `<d(x)>` is the lower-case hex SHA-256 of `x`.
+
+| Key | Type | Holds | TTL |
+|---|---|---|---|
+| `<P><d('access:<uuid>')>` | hash | the claims the service passed (`email` today) and `adminId` | min(30 to 90 min, what is left of the cap) |
+| `<P><d('refresh:<uuid>')>` | hash | `adminId`, `familyId`, `originalLogin` (epoch ms), `sessionCapDays` (`1` or `30`), `accessKey` (the full key of the access hash) | what is left of the cap |
+| `<P>used:<d('refresh:<uuid>')>` | hash | `familyId`, `consumedAt` (epoch ms), `adminId`: the tombstone of a rotated token | what is left of the cap |
+| `<P>claim:<d('refresh:<uuid>')>` | string | the counter that decides who rotates a token | 10 s |
+| `<P>family:<familyId>` | set | the full keys of every session of one login | what is left of the cap |
+| `<P>idx:<adminId>` | hash | field `<d('refresh:<uuid>')>` = `originalLogin`, one per live refresh session; **each field has its own TTL** (the cap left) | 30 days, reissued |
+| `<P>rl:<bucket>:<d(identity)>` | string | a rate-limit counter | the bucket's window |
+| `<P>setup-token` | string | the SHA-256 of the first-run setup token | 7 days |
+| `<P>email-change:<d(token)>` | string | the new email address | 24 h |
+| `<P>keygrip` | hash | `version`, `wrapped` (base64 of `iv ‖ tag ‖ ciphertext`), `fp` (12 hex of the SHA-256 of the key ids) | **none** |
+
+Integration tests add `test:<run id>:` after `<P>` (`qpanel_dev:test:<run id>:`), and the helpers refuse any other shape.
+
+### `@axiumine/koa-utils` and qPanel
+
+koa-utils (^9.3) keeps its sessions at **raw-token keys** (`<REDIS_KEY>access:<uuid>`, `<REDIS_KEY>refresh:<uuid>`) and its
+middleware reads a hash field named **`id`**, which it turns into a Mongoose `ObjectId`. qPanel's keys are digests and its account id is
+a PostgreSQL id, so the three middleware factories cannot read what this package writes.
+
+| koa-utils | qPanel |
+|---|---|
+| `verifySignedRefreshToken(ctx, keys)` (cookies `refresh_token` + `refresh_token.sig`, Keygrip `keys.index('refresh_token=<uuid>', sig)`, answers `refresh:<uuid>`) | **use as is**; pass the answer to `resolveRefreshSession` |
+| `setLoginCookies(ctx, refreshToken)`, `refreshTokenOptions` (httpOnly, `SameSite=Strict`, `secure` rewritten by nginx), `REFRESH_TOKEN_EXPIRY` (the cookie lives 90 days; the cap is enforced server side) | **use as is** |
+| the `throw*` helpers (`throwRefreshTokenExpiredOrDeleted`, `throwAccessTokenExpiredOrDeleted`, `throwTooManyRequestsError`, `throwAlreadyDone`, the precondition and token errors) | **use as is**: map `RateLimitError` to `throwTooManyRequestsError`, `RefreshRefusedError` to `throwRefreshTokenExpiredOrDeleted`, `RefreshRaceRetryError` to a conflict with its `code` |
+| `redisClient` (`dataSources/Redis`: a cluster client from `REDIS_IS_CLUSTER`, `REDIS_DB1..3_HOST/PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`), `isValidUuidV4`, the SocketLabs mailer | **use as is** |
+| `authenticatedResourceHandler`: `hGetAll('<REDIS_KEY>access:<uuid>')`, needs `id`, blocks on `disabled` / `deleted`, sets `ctx.state.user = { ...hash, id: ObjectId }` | **replace** with a handler over `readAccessSession` (key `<P><d('access:<uuid>')>`, field `adminId`) |
+| `authenticatedAuthorizationHandler`: `hGetAll('<REDIS_KEY>refresh:<uuid>')`, same `id` and `ObjectId`, sets `ctx.state.user.refreshToken` | **replace**: `verifySignedRefreshToken` then `resolveRefreshSession` |
+| `authenticatedLogoutHandler`: `hGet('<REDIS_KEY>refresh:<uuid>', 'id')` and, optionally, the same for the access token | **replace**: `verifySignedRefreshToken`, then `logoutSession` |
+| the `login*`, `refresh`, `logout`, `signUp`, `updatePassword`, `resetPwd` and `emailChangeHashVerify` mutations, `UserBase` and the other Mongoose models, the `access/*` flows, `registerNewUser`, `userExist`, the Mongo log models | **replace**: they read Mongo and write raw-token sessions. The qPanel mutations call this package and `qpanel-common/db` |
+| `generateAccessToken`, `generateRefreshToken` (a `randomUUID()` each) | use `createSession` / `rotateSession`, which mint both |
+| `accessTokenExpiry()` (`Math.random`, banned here) | `accessTokenTtlSeconds()` (`crypto.randomInt`) |
+| `isSessionBlocked` (`disabled` / `deleted` fields) | not needed: there is one admin and no block flag |
+
+The `x-introspectioncode` bypass of the koa-utils middleware is not carried over.
 
 ## Role catalogues
 
@@ -179,12 +282,19 @@ parent workspace (a fresh `yarn install` also does it).
 |---|---|
 | `yarn lint` / `yarn lint:check` | ESLint + Prettier, fixing / checking |
 | `yarn typecheck` | `tsc` over `src/`, `test/` and the vitest configs |
-| `yarn test:cov` | unit tests, 100% on statements, branches, functions and lines, then `scripts/coverage-audit.mjs` |
+| `yarn test:cov` | unit and Redis integration tests, 100% on statements, branches, functions and lines, then `scripts/coverage-audit.mjs` |
 | `yarn test:contract` | builds `dist/` and checks the `exports` map and the public API of the built files |
 | `yarn semgrep:ci` | SAST with the vendored rules in `semgrep/` (native `semgrep`) |
 | `yarn test:mutation` | Stryker, mutation score 100. **Never by hand**: `pre-push` and CI run it |
 
 The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Never lower a threshold or remove a gate.
+
+**The session integration tests need a Redis cluster** (`test/integration/`), reached as the ACL user `qpanel_dev` through
+`REDIS_DB1..3_HOST` / `_PORT`, `REDIS_USERNAME` and `REDIS_PASSWORD` (see `env.example`; the workspace's shared env file carries them). A
+guard refuses any other user. Each test file gets its own prefix `qpanel_dev:test:<run id>:` and deletes the keys it wrote, so
+nothing outside that prefix is ever touched, and a run killed half-way leaves only garbage nobody reads (every key the helpers
+write has a TTL). In CI, `gates.yml` starts a throwaway three-master Redis 8.10.3 cluster and creates the `qpanel_dev` user with the
+rules of `qpanel-db-setup/redis/bootstrap-acl.sh`.
 
 ## Releasing
 

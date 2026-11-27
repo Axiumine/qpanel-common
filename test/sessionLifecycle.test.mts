@@ -1,0 +1,772 @@
+import { createHash } from 'node:crypto'
+
+import { describe, expect, it, vi } from 'vitest'
+
+import { RateLimitError, RefreshRaceRetryError, RefreshRefusedError } from '../src/session/errors.mts'
+import { createKeyspace } from '../src/session/keyspace.mts'
+import {
+  ACCESS_TOKEN_PREFIX,
+  createSession,
+  REFRESH_TOKEN_PREFIX,
+  type ResolvedSession,
+  resolveRefreshSession,
+  rotateSession,
+  type SessionEnv
+} from '../src/session/lifecycle.mts'
+import { fakeEnv, FakeRedis, withOverrides } from './support/fakeRedis.mts'
+
+const keys = createKeyspace('qpanel_dev:')
+const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
+const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const DAY = 86_400_000
+const CLAIMS = { email: 'admin@example.com' }
+
+function setup(options: Parameters<typeof fakeEnv>[1] = {}): { fake: FakeRedis; env: SessionEnv } {
+  const fake = new FakeRedis()
+
+  return { fake, env: fakeEnv(fake, options) }
+}
+
+describe('token prefixes', () => {
+  it('are the ones koa-utils puts in a Bearer header and a refresh token', () => {
+    expect(ACCESS_TOKEN_PREFIX).toBe('access:')
+    expect(REFRESH_TOKEN_PREFIX).toBe('refresh:')
+  })
+})
+
+describe('createSession', () => {
+  it('mints a lineage and a pair, stores them with their TTLs and files them, in this order', async () => {
+    const { fake, env } = setup()
+    const tokens = await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: false }, env)
+
+    const keyAccess = keys.session(`access:${uuid(2)}`)
+    const keyRefresh = keys.session(`refresh:${uuid(3)}`)
+    const index = keys.sessionIndex('7')
+    const field = sha(`refresh:${uuid(3)}`)
+    const family = keys.family(uuid(1))
+
+    expect(tokens).toEqual({ accessToken: uuid(2), refreshToken: uuid(3) })
+    expect(fake.calls).toEqual([
+      ['hSet', keyAccess, { email: 'admin@example.com', adminId: '7' }],
+      [
+        'hSet',
+        keyRefresh,
+        { adminId: '7', familyId: uuid(1), originalLogin: String(fake.now), sessionCapDays: '1', accessKey: keyAccess }
+      ],
+      ['expire', keyAccess, 3600],
+      ['expire', keyRefresh, 86_400],
+      ['hSet', index, { [field]: String(fake.now) }],
+      ['expire', index, 2_592_000],
+      ['hExpire', index, field, 86_400],
+      ['sAdd', family, [keyAccess, keyRefresh]],
+      ['expire', family, 86_400]
+    ])
+    expect(fake.ttlOf(keyAccess)).toBe(3600)
+    expect(fake.ttlOf(keyRefresh)).toBe(86_400)
+    expect(fake.ttlOf(family)).toBe(86_400)
+    expect(fake.fieldTtlOf(index, field)).toBe(86_400)
+  })
+
+  it('gives a remembered login the 30-day cap on everything but the access token', async () => {
+    const { fake, env } = setup()
+
+    await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: true }, env)
+
+    expect(fake.hash(keys.session(`refresh:${uuid(3)}`))?.['sessionCapDays']).toBe('30')
+    expect(fake.ttlOf(keys.session(`refresh:${uuid(3)}`))).toBe(30 * 86_400)
+    expect(fake.ttlOf(keys.session(`access:${uuid(2)}`))).toBe(3600)
+    expect(fake.ttlOf(keys.family(uuid(1)))).toBe(30 * 86_400)
+  })
+
+  it('never lets an access token outlive the session cap', async () => {
+    const { fake, env } = setup({ accessTtlSeconds: 200_000 })
+
+    await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: false }, env)
+
+    expect(fake.ttlOf(keys.session(`access:${uuid(2)}`))).toBe(86_400)
+  })
+
+  it('does not let a claim named adminId win', async () => {
+    const { fake, env } = setup()
+
+    await createSession(fake, keys, { adminId: '7', claims: { adminId: 'evil', email: 'a@x.it' }, rememberMe: false }, env)
+
+    expect(fake.hash(keys.session(`access:${uuid(2)}`))).toEqual({ adminId: '7', email: 'a@x.it' })
+  })
+
+  it('takes the long cap only for the boolean true', async () => {
+    const { fake, env } = setup()
+
+    await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: 'true' }, env)
+
+    expect(fake.hash(keys.session(`refresh:${uuid(3)}`))?.['sessionCapDays']).toBe('1')
+  })
+
+  it('stores strings only, so a real Redis accepts every field', async () => {
+    const { fake, env } = setup()
+
+    await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: true }, env)
+
+    for (const [command, , value] of fake.calls) {
+      if (command === 'hSet')
+        for (const field of Object.values(value as Record<string, unknown>)) expect(typeof field).toBe('string')
+    }
+  })
+
+  it.each([
+    ['the access hash', 1],
+    ['the refresh hash', 2],
+    ['the index', 3],
+    ['an expire', 0]
+  ])('leaves nothing behind when %s fails to write', async (_name, nth) => {
+    const { fake, env } = setup()
+
+    if (nth === 0) fake.failOn('expire', 2)
+    else fake.failOn('hSet', nth)
+
+    await expect(createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: true }, env)).rejects.toThrow(
+      'injected failure'
+    )
+
+    expect(fake.hash(keys.session(`access:${uuid(2)}`))).toBeUndefined()
+    expect(fake.hash(keys.session(`refresh:${uuid(3)}`))).toBeUndefined()
+    expect(fake.calls.slice(-2)).toEqual([
+      ['del', keys.session(`access:${uuid(2)}`)],
+      ['del', keys.session(`refresh:${uuid(3)}`)]
+    ])
+  })
+
+  it('rethrows the original error after the rollback', async () => {
+    const { fake, env } = setup()
+
+    fake.failOn('sAdd')
+
+    await expect(createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: false }, env)).rejects.toThrow(
+      'injected failure'
+    )
+  })
+
+  it('uses the system clock, uuids and access lifetime when given no env', async () => {
+    const fake = new FakeRedis()
+
+    fake.now = Date.now()
+
+    const before = Date.now()
+    const tokens = await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: false })
+    const after = Date.now()
+    const refresh = fake.hash(keys.session(`refresh:${tokens.refreshToken}`))
+    const accessTtl = fake.ttlOf(keys.session(`access:${tokens.accessToken}`)) ?? 0
+
+    expect(tokens.accessToken).toMatch(UUID_V4)
+    expect(tokens.refreshToken).toMatch(UUID_V4)
+    expect(refresh?.['familyId']).toMatch(UUID_V4)
+    expect(Number(refresh?.['originalLogin'])).toBeGreaterThanOrEqual(before)
+    expect(Number(refresh?.['originalLogin'])).toBeLessThanOrEqual(after)
+    expect(accessTtl).toBeGreaterThanOrEqual(1800)
+    expect(accessTtl).toBeLessThanOrEqual(5400)
+  })
+
+  it('merges a partial env over the system one', async () => {
+    const fake = new FakeRedis()
+
+    fake.now = Date.now()
+
+    const tokens = await createSession(
+      fake,
+      keys,
+      { adminId: '7', claims: CLAIMS, rememberMe: false },
+      { uuid: () => 'fixed-uuid' }
+    )
+
+    expect(tokens).toEqual({ accessToken: 'fixed-uuid', refreshToken: 'fixed-uuid' })
+  })
+})
+
+/** Logs in and answers what the later steps need. */
+async function login(fake: FakeRedis, env: SessionEnv, rememberMe = false) {
+  const tokens = await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe }, env)
+  const refreshToken = `refresh:${tokens.refreshToken}`
+
+  return {
+    tokens,
+    refreshToken,
+    accessToken: `access:${tokens.accessToken}`,
+    refreshKey: keys.session(refreshToken),
+    accessKey: keys.session(`access:${tokens.accessToken}`)
+  }
+}
+
+const freshClaims = { email: 'fresh@example.com' }
+const readFresh = () => Promise.resolve(freshClaims)
+
+describe('resolveRefreshSession', () => {
+  it('meters the attempt, reads the session, claims the rotation and re-reads the claims', async () => {
+    const { fake, env } = setup()
+    const { refreshToken, refreshKey, accessKey } = await login(fake, env)
+    const readClaims = vi.fn(readFresh)
+    const meter = keys.rateLimit('refresh:token', refreshToken)
+    const claim = keys.refreshClaim(refreshToken)
+
+    fake.calls = []
+
+    const session = await resolveRefreshSession(fake, keys, { refreshToken, readClaims }, env)
+
+    expect(fake.calls).toEqual([
+      ['incr', meter],
+      ['expire', meter, 60],
+      ['hGetAll', refreshKey],
+      ['incr', claim],
+      ['expire', claim, 10]
+    ])
+    expect(readClaims).toHaveBeenCalledExactlyOnceWith('7')
+    expect(session).toEqual({
+      adminId: '7',
+      familyId: uuid(1),
+      originalLogin: String(fake.now),
+      sessionCapDays: '1',
+      accessKey,
+      refreshToken,
+      claims: freshClaims
+    })
+  })
+
+  it('refuses a token nothing backs as missing, without revoking anything', async () => {
+    const { fake, env } = setup()
+    const readClaims = vi.fn(readFresh)
+
+    const error = await resolveRefreshSession(fake, keys, { refreshToken: 'refresh:none', readClaims }, env).catch(
+      (e: unknown) => e
+    )
+
+    expect(error).toBeInstanceOf(RefreshRefusedError)
+    expect(error).toMatchObject({ reason: 'missing', familyId: undefined, adminId: undefined })
+    expect(readClaims).not.toHaveBeenCalled()
+  })
+
+  it('meters a token that resolves to nothing, before it reads anything', async () => {
+    const { fake, env } = setup()
+
+    fake.seedString(keys.rateLimit('refresh:token', 'refresh:none'), '20')
+
+    await expect(
+      resolveRefreshSession(fake, keys, { refreshToken: 'refresh:none', readClaims: readFresh }, env)
+    ).rejects.toBeInstanceOf(RateLimitError)
+    expect(fake.commands).not.toContain('hGetAll')
+  })
+
+  it('lets twenty attempts per token through', async () => {
+    const { fake, env } = setup()
+
+    fake.seedString(keys.rateLimit('refresh:token', 'refresh:none'), '19')
+
+    await expect(
+      resolveRefreshSession(fake, keys, { refreshToken: 'refresh:none', readClaims: readFresh }, env)
+    ).rejects.toBeInstanceOf(RefreshRefusedError)
+  })
+
+  describe('a token that was already rotated', () => {
+    const familyId = 'fam'
+    const token = 'refresh:old'
+
+    function seedTombstone(fake: FakeRedis, fields: Record<string, string>): void {
+      fake.seedHash(keys.tombstone(token), fields)
+      fake.seedHash('member-1', { adminId: '7' })
+      fake.seedHash('member-2', { adminId: '7' })
+      void fake.sAdd(keys.family(familyId), ['member-1', 'member-2'])
+    }
+
+    it('is a lost race inside the grace window, boundary included, and revokes nothing', async () => {
+      const { fake, env } = setup()
+
+      seedTombstone(fake, { familyId, adminId: '7', consumedAt: String(fake.now - 10_000) })
+
+      await expect(
+        resolveRefreshSession(fake, keys, { refreshToken: token, readClaims: readFresh }, env)
+      ).rejects.toBeInstanceOf(RefreshRaceRetryError)
+      expect(fake.hash('member-1')).toBeDefined()
+      expect(fake.members(keys.family(familyId))).toEqual(['member-1', 'member-2'])
+    })
+
+    it('is a lost race a moment after the rotation', async () => {
+      const { fake, env } = setup()
+
+      seedTombstone(fake, { familyId, adminId: '7', consumedAt: String(fake.now - 5000) })
+
+      await expect(
+        resolveRefreshSession(fake, keys, { refreshToken: token, readClaims: readFresh }, env)
+      ).rejects.toBeInstanceOf(RefreshRaceRetryError)
+    })
+
+    it('is a replay one millisecond past the window: the lineage dies and the error names it', async () => {
+      const { fake, env } = setup()
+
+      seedTombstone(fake, { familyId, adminId: '7', consumedAt: String(fake.now - 10_001) })
+
+      const error = await resolveRefreshSession(fake, keys, { refreshToken: token, readClaims: readFresh }, env).catch(
+        (e: unknown) => e
+      )
+
+      expect(error).toBeInstanceOf(RefreshRefusedError)
+      expect(error).toMatchObject({ reason: 'replayed', familyId, adminId: '7' })
+      expect(fake.hash('member-1')).toBeUndefined()
+      expect(fake.hash('member-2')).toBeUndefined()
+      expect(fake.members(keys.family(familyId))).toBeUndefined()
+    })
+
+    it('is a replay when the marker has no timestamp', async () => {
+      const { fake, env } = setup()
+
+      seedTombstone(fake, { familyId })
+
+      const error = await resolveRefreshSession(fake, keys, { refreshToken: token, readClaims: readFresh }, env).catch(
+        (e: unknown) => e
+      )
+
+      expect(error).toMatchObject({ reason: 'replayed', familyId, adminId: undefined })
+      expect(fake.hash('member-1')).toBeUndefined()
+    })
+
+    it('is plain expiry when the marker names no lineage', async () => {
+      const { fake, env } = setup()
+
+      seedTombstone(fake, { consumedAt: String(fake.now) })
+
+      const error = await resolveRefreshSession(fake, keys, { refreshToken: token, readClaims: readFresh }, env).catch(
+        (e: unknown) => e
+      )
+
+      expect(error).toMatchObject({ reason: 'missing', familyId: undefined })
+      expect(fake.hash('member-1')).toBeDefined()
+    })
+  })
+
+  describe('the rotation claim', () => {
+    it('lets one request in and tells the next to retry', async () => {
+      const { fake, env } = setup()
+      const { refreshToken } = await login(fake, env)
+      const claim = keys.refreshClaim(refreshToken)
+      const readClaims = vi.fn(readFresh)
+
+      await resolveRefreshSession(fake, keys, { refreshToken, readClaims }, env)
+      fake.calls = []
+
+      await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims }, env)).rejects.toBeInstanceOf(
+        RefreshRaceRetryError
+      )
+      expect(fake.calls.slice(-2)).toEqual([
+        ['incr', claim],
+        ['ttl', claim]
+      ])
+      expect(readClaims).toHaveBeenCalledTimes(1)
+    })
+
+    it('repairs a claim that lost its EXPIRE', async () => {
+      const { fake, env } = setup()
+      const { refreshToken } = await login(fake, env)
+      const claim = keys.refreshClaim(refreshToken)
+
+      fake.seedString(claim, '1')
+      fake.calls = []
+
+      await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)).rejects.toBeInstanceOf(
+        RefreshRaceRetryError
+      )
+      expect(fake.calls.slice(-3)).toEqual([
+        ['incr', claim],
+        ['ttl', claim],
+        ['expire', claim, 10]
+      ])
+    })
+
+    it('leaves a claim alone when its TTL reads zero', async () => {
+      const { fake, env } = setup()
+      const { refreshToken } = await login(fake, env)
+      const claim = keys.refreshClaim(refreshToken)
+
+      await fake.set(claim, '1', { expiration: { type: 'EX', value: 5 } })
+      fake.calls = []
+
+      const store = withOverrides(fake, { ttl: () => Promise.resolve(0) })
+
+      await expect(resolveRefreshSession(store, keys, { refreshToken, readClaims: readFresh }, env)).rejects.toBeInstanceOf(
+        RefreshRaceRetryError
+      )
+      expect(fake.calls.some(([command, target]) => command === 'expire' && target === claim)).toBe(false)
+    })
+
+    it('lets the token be claimed again once the grace window has passed', async () => {
+      const { fake, env } = setup()
+      const { refreshToken } = await login(fake, env)
+
+      await resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)
+      fake.advance(11_000)
+
+      await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)).resolves.toMatchObject({
+        adminId: '7'
+      })
+    })
+  })
+
+  describe('a session without its lineage', () => {
+    const complete = (fake: FakeRedis): Record<string, string> => ({
+      adminId: '7',
+      familyId: 'fam',
+      originalLogin: String(fake.now),
+      sessionCapDays: '1',
+      accessKey: 'access-key'
+    })
+
+    it.each([
+      ['adminId', undefined],
+      ['adminId', ''],
+      ['familyId', undefined],
+      ['familyId', ''],
+      ['accessKey', undefined],
+      ['accessKey', ''],
+      ['originalLogin', undefined],
+      ['originalLogin', ''],
+      ['originalLogin', 'abc'],
+      ['originalLogin', 'x123'],
+      ['originalLogin', '123x'],
+      ['originalLogin', '-5'],
+      ['originalLogin', '1.5'],
+      ['originalLogin', ' 5'],
+      ['sessionCapDays', undefined],
+      ['sessionCapDays', ''],
+      ['sessionCapDays', 'abc'],
+      ['sessionCapDays', '1x'],
+      ['sessionCapDays', 'x1'],
+      ['sessionCapDays', '-1']
+    ])('is refused as malformed when %s is %j', async (field, value) => {
+      const { fake, env } = setup()
+      const hash = complete(fake)
+      const readClaims = vi.fn(readFresh)
+
+      if (value === undefined) delete hash[field]
+      else hash[field] = value
+
+      fake.seedHash(keys.session('refresh:bad'), hash)
+
+      const error = await resolveRefreshSession(fake, keys, { refreshToken: 'refresh:bad', readClaims }, env).catch(
+        (e: unknown) => e
+      )
+
+      expect(error).toBeInstanceOf(RefreshRefusedError)
+      expect(error).toMatchObject({ reason: 'malformed', familyId: undefined })
+      expect(readClaims).not.toHaveBeenCalled()
+    })
+
+    it('is accepted when every field is well-formed', async () => {
+      const { fake, env } = setup()
+
+      fake.seedHash(keys.session('refresh:ok'), complete(fake))
+
+      await expect(
+        resolveRefreshSession(fake, keys, { refreshToken: 'refresh:ok', readClaims: readFresh }, env)
+      ).resolves.toMatchObject({
+        familyId: 'fam'
+      })
+    })
+  })
+
+  describe('the absolute cap', () => {
+    function seedCapped(fake: FakeRedis, age: number): void {
+      fake.seedHash(keys.session('refresh:aged'), {
+        adminId: '7',
+        familyId: 'fam',
+        originalLogin: String(fake.now - age),
+        sessionCapDays: '1',
+        accessKey: 'access-key'
+      })
+      fake.seedHash('member-1', { adminId: '7' })
+      void fake.sAdd(keys.family('fam'), ['member-1'])
+    }
+
+    it('lets a session through at the deadline itself', async () => {
+      const { fake, env } = setup()
+
+      seedCapped(fake, DAY)
+
+      await expect(
+        resolveRefreshSession(fake, keys, { refreshToken: 'refresh:aged', readClaims: readFresh }, env)
+      ).resolves.toMatchObject({
+        familyId: 'fam'
+      })
+    })
+
+    it('revokes the whole lineage one millisecond past it, without reading the account', async () => {
+      const { fake, env } = setup()
+      const readClaims = vi.fn(readFresh)
+
+      seedCapped(fake, DAY + 1)
+
+      const error = await resolveRefreshSession(fake, keys, { refreshToken: 'refresh:aged', readClaims }, env).catch(
+        (e: unknown) => e
+      )
+
+      expect(error).toBeInstanceOf(RefreshRefusedError)
+      expect(error).toMatchObject({ reason: 'capReached', familyId: 'fam', adminId: '7' })
+      expect(fake.hash('member-1')).toBeUndefined()
+      expect(fake.members(keys.family('fam'))).toBeUndefined()
+      expect(readClaims).not.toHaveBeenCalled()
+    })
+  })
+
+  it('uses the system clock when given no env', async () => {
+    const fake = new FakeRedis()
+
+    fake.now = Date.now()
+    fake.seedHash(keys.session('refresh:ok'), {
+      adminId: '7',
+      familyId: 'fam',
+      originalLogin: String(Date.now()),
+      sessionCapDays: '1',
+      accessKey: 'access-key'
+    })
+
+    await expect(
+      resolveRefreshSession(fake, keys, { refreshToken: 'refresh:ok', readClaims: readFresh })
+    ).resolves.toMatchObject({
+      familyId: 'fam'
+    })
+  })
+})
+
+/** Logs in, resolves, and answers the session a rotation takes. */
+async function resolved(fake: FakeRedis, env: SessionEnv, rememberMe = false) {
+  const first = await login(fake, env, rememberMe)
+  const session = await resolveRefreshSession(fake, keys, { refreshToken: first.refreshToken, readClaims: readFresh }, env)
+
+  return { ...first, session }
+}
+
+describe('rotateSession', () => {
+  it('meters the lineage, mints and files the new pair, tombstones the old token, then retires the old pair', async () => {
+    const { fake, env } = setup()
+    const { session, refreshToken, refreshKey, accessKey } = await resolved(fake, env)
+
+    fake.calls = []
+
+    const tokens = await rotateSession(fake, keys, { session }, env)
+
+    const newAccess = keys.session(`access:${uuid(4)}`)
+    const newRefresh = keys.session(`refresh:${uuid(5)}`)
+    const meter = keys.rateLimit('refresh:family', uuid(1))
+    const index = keys.sessionIndex('7')
+    const tombstone = keys.tombstone(refreshToken)
+
+    expect(tokens).toEqual({ accessToken: uuid(4), refreshToken: uuid(5) })
+    expect(fake.calls).toEqual([
+      ['incr', meter],
+      ['expire', meter, 3600],
+      ['hSet', newAccess, freshClaimsWithAdmin],
+      [
+        'hSet',
+        newRefresh,
+        { adminId: '7', familyId: uuid(1), originalLogin: String(fake.now), sessionCapDays: '1', accessKey: newAccess }
+      ],
+      ['expire', newAccess, 3600],
+      ['expire', newRefresh, 86_400],
+      ['hSet', index, { [sha(`refresh:${uuid(5)}`)]: String(fake.now) }],
+      ['expire', index, 2_592_000],
+      ['hExpire', index, sha(`refresh:${uuid(5)}`), 86_400],
+      ['sAdd', keys.family(uuid(1)), [newAccess, newRefresh]],
+      ['expire', keys.family(uuid(1)), 86_400],
+      ['hSet', tombstone, { familyId: uuid(1), consumedAt: String(fake.now), adminId: '7' }],
+      ['expire', tombstone, 86_400],
+      ['del', accessKey],
+      ['del', refreshKey],
+      ['hDel', index, sha(refreshToken)]
+    ])
+    expect(fake.hash(accessKey)).toBeUndefined()
+    expect(fake.hash(refreshKey)).toBeUndefined()
+  })
+
+  it('carries the lineage forward: the remainder of the cap, never a fresh cap', async () => {
+    const { fake, env } = setup({ accessTtlSeconds: 200_000 })
+    const { session, refreshToken } = await resolved(fake, env, true)
+
+    fake.advance(3_600_000)
+
+    const tokens = await rotateSession(fake, keys, { session }, env)
+    const newRefresh = keys.session(`refresh:${tokens.refreshToken}`)
+    const remaining = 30 * 86_400 - 3600
+    const index = keys.sessionIndex('7')
+
+    expect(fake.hash(newRefresh)).toMatchObject({
+      familyId: uuid(1),
+      originalLogin: session.originalLogin,
+      sessionCapDays: '30'
+    })
+    expect(fake.ttlOf(newRefresh)).toBe(remaining)
+    expect(fake.ttlOf(keys.session(`access:${tokens.accessToken}`))).toBe(200_000)
+    expect(fake.ttlOf(keys.tombstone(refreshToken))).toBe(remaining)
+    expect(fake.fieldTtlOf(index, sha(`refresh:${tokens.refreshToken}`))).toBe(remaining)
+    expect(fake.ttlOf(keys.family(uuid(1)))).toBe(remaining)
+  })
+
+  it('writes the claims it was handed, re-read by the caller, into the new access hash', async () => {
+    const { fake, env } = setup()
+    const { session } = await resolved(fake, env)
+
+    const tokens = await rotateSession(fake, keys, { session: { ...session, claims: { email: 'changed@example.com' } } }, env)
+
+    expect(fake.hash(keys.session(`access:${tokens.accessToken}`))).toEqual({ email: 'changed@example.com', adminId: '7' })
+  })
+
+  it('deletes the access key once when the presented token names it', async () => {
+    const { fake, env } = setup()
+    const { session, accessToken, accessKey } = await resolved(fake, env)
+
+    fake.calls = []
+    await rotateSession(fake, keys, { session, presentedAccessToken: accessToken }, env)
+
+    expect(fake.calls.filter(([command, key]) => command === 'del' && key === accessKey)).toHaveLength(1)
+  })
+
+  it('deletes a presented access token that is not the one the refresh session names', async () => {
+    const { fake, env } = setup()
+    const { session, accessKey, refreshKey } = await resolved(fake, env)
+    const stale = keys.session('access:stale')
+
+    fake.seedHash(stale, { adminId: '7' })
+    fake.calls = []
+    await rotateSession(fake, keys, { session, presentedAccessToken: 'access:stale' }, env)
+
+    const deletes = fake.calls.filter(([command]) => command === 'del')
+
+    expect(deletes).toEqual([
+      ['del', accessKey],
+      ['del', stale],
+      ['del', refreshKey]
+    ])
+    expect(fake.hash(stale)).toBeUndefined()
+  })
+
+  describe('the lineage meter', () => {
+    it('refuses the twenty-first pair in an hour before anything is minted', async () => {
+      const { fake, env } = setup()
+      const { session } = await resolved(fake, env)
+
+      fake.seedString(keys.rateLimit('refresh:family', uuid(1)), '20')
+      fake.calls = []
+
+      await expect(rotateSession(fake, keys, { session }, env)).rejects.toBeInstanceOf(RateLimitError)
+      expect(fake.commands).not.toContain('hSet')
+      expect(fake.commands).not.toContain('del')
+    })
+
+    it('lets the twentieth through', async () => {
+      const { fake, env } = setup()
+      const { session } = await resolved(fake, env)
+
+      fake.seedString(keys.rateLimit('refresh:family', uuid(1)), '19')
+
+      await expect(rotateSession(fake, keys, { session }, env)).resolves.toEqual({ accessToken: uuid(4), refreshToken: uuid(5) })
+    })
+  })
+
+  describe('a failure part-way', () => {
+    it.each([
+      ['the new access hash', 'hSet', 1, true],
+      ['the new refresh hash', 'hSet', 2, true],
+      ['the index', 'hSet', 3, true],
+      ['the tombstone', 'hSet', 4, true],
+      ['the family set', 'sAdd', 1, true],
+      ['the retirement of the old access half', 'del', 1, true],
+      // The old access half is already gone by then: harmless, the client refreshes again with the refresh token that is left.
+      ['the deletion of the old refresh key', 'del', 2, false]
+    ] as const)(
+      'before the old refresh key is deleted (%s) leaves the old session and no new one',
+      async (_name, command, nth, accessAlive) => {
+        const { fake, env } = setup()
+        const { session, refreshKey, accessKey } = await resolved(fake, env)
+
+        fake.failOn(command, nth)
+
+        await expect(rotateSession(fake, keys, { session }, env)).rejects.toThrow('injected failure')
+
+        expect(fake.hash(refreshKey)).toBeDefined()
+        expect(fake.hash(accessKey) !== undefined).toBe(accessAlive)
+        expect(fake.hash(keys.session(`access:${uuid(4)}`))).toBeUndefined()
+        expect(fake.hash(keys.session(`refresh:${uuid(5)}`))).toBeUndefined()
+      }
+    )
+
+    it('after the old refresh key is deleted keeps the new pair: the caller has nothing else left', async () => {
+      const { fake, env } = setup()
+      const { session, refreshKey } = await resolved(fake, env)
+
+      fake.failOn('hDel')
+
+      await expect(rotateSession(fake, keys, { session }, env)).rejects.toThrow('injected failure')
+
+      expect(fake.hash(refreshKey)).toBeUndefined()
+      expect(fake.hash(keys.session(`access:${uuid(4)}`))).toBeDefined()
+      expect(fake.hash(keys.session(`refresh:${uuid(5)}`))).toBeDefined()
+    })
+  })
+
+  it('uses the system clock, uuids and access lifetime when given no env', async () => {
+    const fake = new FakeRedis()
+
+    fake.now = Date.now()
+
+    const session: ResolvedSession = {
+      adminId: '7',
+      familyId: 'fam',
+      originalLogin: String(Date.now()),
+      sessionCapDays: '1',
+      accessKey: 'old-access',
+      refreshToken: 'refresh:old',
+      claims: CLAIMS
+    }
+
+    const tokens = await rotateSession(fake, keys, { session })
+    const accessTtl = fake.ttlOf(keys.session(`access:${tokens.accessToken}`)) ?? 0
+
+    expect(tokens.accessToken).toMatch(UUID_V4)
+    expect(tokens.refreshToken).toMatch(UUID_V4)
+    expect(accessTtl).toBeGreaterThanOrEqual(1800)
+    expect(accessTtl).toBeLessThanOrEqual(5400)
+  })
+})
+
+const freshClaimsWithAdmin = { ...freshClaims, adminId: '7' }
+
+describe('a whole session, end to end', () => {
+  it('rotates once, lets the new token rotate again, and treats the first token as a lost race and then as theft', async () => {
+    const { fake, env } = setup()
+    const { session, refreshToken, refreshKey } = await resolved(fake, env)
+    const second = await rotateSession(fake, keys, { session }, env)
+    const secondToken = `refresh:${second.refreshToken}`
+
+    // the lost race: the old token is told to retry, and nothing is revoked
+    fake.advance(2000)
+    await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)).rejects.toBeInstanceOf(
+      RefreshRaceRetryError
+    )
+    expect(fake.hash(keys.session(secondToken))).toBeDefined()
+
+    // the new token carries on
+    const third = await rotateSession(
+      fake,
+      keys,
+      { session: await resolveRefreshSession(fake, keys, { refreshToken: secondToken, readClaims: readFresh }, env) },
+      env
+    )
+
+    expect(fake.hash(keys.session(`refresh:${third.refreshToken}`))).toBeDefined()
+    expect(fake.hash(refreshKey)).toBeUndefined()
+
+    // the replay, after the window: the whole lineage goes, the newest pair included
+    fake.advance(20_000)
+
+    const error = await resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env).catch((e: unknown) => e)
+
+    expect(error).toMatchObject({ reason: 'replayed', familyId: uuid(1), adminId: '7' })
+    expect(fake.hash(keys.session(`refresh:${third.refreshToken}`))).toBeUndefined()
+    expect(fake.hash(keys.session(`access:${third.accessToken}`))).toBeUndefined()
+  })
+})

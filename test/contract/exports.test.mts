@@ -60,7 +60,73 @@ const PUBLIC_API: Record<string, string[]> = {
     'decryptSecret',
     'encryptSecret',
     'rewrapSecret'
-  ]
+  ],
+  './session/digest': ['constantTimeEquals', 'hashSessionToken', 'sha256Hex'],
+  './session/errors': [
+    'KEYGRIP_ERROR_MESSAGES',
+    'KeygripError',
+    'REFRESH_RACE_RETRY_CODE',
+    'RateLimitError',
+    'RefreshRaceRetryError',
+    'RefreshRefusedError',
+    'SessionInputError'
+  ],
+  './session/keygrip': [
+    'KEYGRIP_IV_BYTES',
+    'KEYGRIP_KEK_BYTES',
+    'KEYGRIP_KEY_BYTES',
+    'KEYGRIP_MAX_KEYS',
+    'KEYGRIP_TAG_BYTES',
+    'assertRedisNamespace',
+    'keygripFingerprint',
+    'mintKeygripKey',
+    'readKek',
+    'readKeygrip',
+    'retireKeygrip',
+    'retireKeygripKey',
+    'rotateKeygrip',
+    'rotateKeygripKeys',
+    'seedKeygrip',
+    'unwrapKeygripKeys',
+    'wrapKeygripKeys',
+    'writeKeygrip'
+  ],
+  './session/keyspace': ['assertRedisPrefix', 'createKeyspace'],
+  './session/lifecycle': [
+    'ACCESS_TOKEN_PREFIX',
+    'REFRESH_TOKEN_PREFIX',
+    'createSession',
+    'resolveRefreshSession',
+    'rotateSession'
+  ],
+  './session/lifetime': [
+    'ACCESS_TOKEN_MAX_SECONDS',
+    'ACCESS_TOKEN_MIN_SECONDS',
+    'GRACE_SECONDS',
+    'MILLISECONDS_PER_DAY',
+    'SESSION_CAP_DAYS_DEFAULT',
+    'SESSION_CAP_DAYS_REMEMBERED',
+    'SESSION_INDEX_TTL_SECONDS',
+    'accessTokenTtlSeconds',
+    'resolveSessionCapDays',
+    'sessionCapDeadline',
+    'sessionCapRemainingSeconds'
+  ],
+  './session/oneShotTokens': [
+    'EMAIL_CHANGE_TTL_SECONDS',
+    'ONE_SHOT_TOKEN_BYTES',
+    'SETUP_TOKEN_TTL_SECONDS',
+    'checkSetupToken',
+    'deleteEmailChangeToken',
+    'deleteSetupToken',
+    'generateOneShotToken',
+    'issueEmailChangeToken',
+    'issueSetupToken',
+    'readEmailChangeToken'
+  ],
+  './session/rateLimit': ['RATE_LIMITS', 'assertUnderRateLimit'],
+  './session/revoke': ['REVOKE_INDEX_REREAD_ATTEMPTS', 'logoutSession', 'revokeAllSessions', 'revokeSessionFamily'],
+  './session/sessionData': ['indexSession', 'readAccessSession', 'readSessionHash', 'retireAccessSession', 'unindexSession']
 }
 
 /**
@@ -149,7 +215,7 @@ describe('package.json exports map', () => {
     expect(packageJson['type']).toBe('module')
   })
 
-  it('declares exactly the runtime dependencies a consumer needs: kysely and pg, for src/db/', () => {
+  it('declares exactly the runtime dependencies a consumer needs: kysely and pg, for src/db/ (the session helpers take their Redis client as an argument)', () => {
     expect(Object.keys(packageJson['dependencies'] as Record<string, string>).sort()).toEqual(['kysely', 'pg'])
     expect(packageJson['peerDependencies']).toBeUndefined()
   })
@@ -193,6 +259,8 @@ describe('the built package', () => {
     expect(run('@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing')).toBe(
       PUBLIC_API['./encryption/masterKeyRing']?.join()
     )
+    expect(run('@thedoctorweb_agency/qpanel-common/session/lifecycle')).toBe(PUBLIC_API['./session/lifecycle']?.join())
+    expect(run('@thedoctorweb_agency/qpanel-common/session/keygrip')).toBe(PUBLIC_API['./session/keygrip']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/dist/encryption/secretCipher.mjs')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED')
     expect(run('@thedoctorweb_agency/qpanel-common')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED')
   })

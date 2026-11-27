@@ -1,18 +1,18 @@
 # qpanel-common
 
 `@thedoctorweb_agency/qpanel-common`: qPanel's shared library, a **private** npm package. Building blocks only; nothing here
-listens on a port, reads an environment variable or logs.
+listens on a port, reads an environment variable or logs. The one datastore it talks to, Redis, arrives as an argument.
 
 **Read the parent first**: `../../CLAUDE.md` (workspace rules: stack, git flow, secrets, registry, CI). This file holds only the
 traps of this repo. The reference project is the blueprint's `BEs/marketplace-common`; when this file is silent, do what it does.
 
 | Need | File |
 |---|---|
-| import paths, the encryption API, the master key file, commands | [`README.md`](./README.md) |
+| import paths, the encryption API, the master key file, the session helpers and their Redis key shapes, commands | [`README.md`](./README.md) |
 | why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
 | what changed in each release | [`CHANGELOG.md`](./CHANGELOG.md) |
 
-Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/catalogues/` (role catalogues) and `src/connection/` (connection strings and create scripts).
+Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/catalogues/` (role catalogues), `src/connection/` (connection strings and create scripts) and `src/session/` (Redis-backed sessions, tokens, rate limits, the Keygrip key set).
 
 ## Hard rules
 
@@ -46,6 +46,20 @@ a template by hand. A new output means a new case in the hostile-text tests (`HO
 run the shell outputs through `bash`, the snippets through a fake driver and the SQL through a statement splitter, not a string
 comparison. A privilege or ACL rule the catalogue does not accept is counted in a comment, never written. `password: null` writes the
 fixed `MASK`, never a part of the secret, and `ConnectionInputError` never quotes a value.
+
+⚠️ **`src/session/` never touches a raw token key and never issues a multi-key command.** Every key comes from `createKeyspace` (`keyspace.mts`),
+built from the **digest of the prefixed token**; a key built by hand, or a raw `access:<uuid>` key, is a bug (the koa-utils middleware reads raw
+keys and the `id` field, which is why the services write their own handlers: README, "Sessions"). One command, one key: no `DEL a b`,
+no `MULTI`, no Lua. A key that must move together with another gets a hash tag and goes in `keyspace.mts`. Every key has a TTL except the
+wrapped Keygrip record; a new key without one is a bug. Plaintext tokens, digests and keys are never in an error message (`errors.mts`: fixed
+messages). `Math.random` is banned: the clock, the uuids and the lifetime are injected (`SessionEnv`), as is the randomness of the one-shot
+tokens and of Keygrip.
+
+⚠️ **The session tests have two layers, and both are gates.** `test/session*.test.mts` run over `test/support/fakeRedis.mts` (a logging in-memory
+store: they assert the exact command sequence, which is the security content: the order of the tombstone, the deletions and the index
+write) and `test/integration/` runs the same helpers against a real 3-master cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:` (the
+helper `test/support/redis.mts` refuses any other user and deletes only the keys it saw: the ACL has no `SCAN`). A test never writes outside
+that prefix. Without the Redis variables (`env.example`) the integration tests, and so `yarn test:cov`, fail.
 
 ⚠️ **No data in errors, logs or messages.** Not the plaintext, not a key, not an id, not a parser's excerpt (`JSON.parse` quotes
 the text around a failure, and for the master key file that text is a key: the message is fixed and the cause is not chained).

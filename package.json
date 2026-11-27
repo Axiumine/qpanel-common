@@ -69,6 +69,46 @@
     "./encryption/secretCipher": {
       "types": "./dist/encryption/secretCipher.d.mts",
       "import": "./dist/encryption/secretCipher.mjs"
+    },
+    "./session/digest": {
+      "types": "./dist/session/digest.d.mts",
+      "import": "./dist/session/digest.mjs"
+    },
+    "./session/errors": {
+      "types": "./dist/session/errors.d.mts",
+      "import": "./dist/session/errors.mjs"
+    },
+    "./session/keygrip": {
+      "types": "./dist/session/keygrip.d.mts",
+      "import": "./dist/session/keygrip.mjs"
+    },
+    "./session/keyspace": {
+      "types": "./dist/session/keyspace.d.mts",
+      "import": "./dist/session/keyspace.mjs"
+    },
+    "./session/lifecycle": {
+      "types": "./dist/session/lifecycle.d.mts",
+      "import": "./dist/session/lifecycle.mjs"
+    },
+    "./session/lifetime": {
+      "types": "./dist/session/lifetime.d.mts",
+      "import": "./dist/session/lifetime.mjs"
+    },
+    "./session/oneShotTokens": {
+      "types": "./dist/session/oneShotTokens.d.mts",
+      "import": "./dist/session/oneShotTokens.mjs"
+    },
+    "./session/rateLimit": {
+      "types": "./dist/session/rateLimit.d.mts",
+      "import": "./dist/session/rateLimit.mjs"
+    },
+    "./session/revoke": {
+      "types": "./dist/session/revoke.d.mts",
+      "import": "./dist/session/revoke.mjs"
+    },
+    "./session/sessionData": {
+      "types": "./dist/session/sessionData.d.mts",
+      "import": "./dist/session/sessionData.mjs"
     }
   },
   "dependencies": {
@@ -93,6 +133,7 @@
     "eslint-plugin-promise": "^7.2.1",
     "eslint-plugin-simple-import-sort": "^14.0.0",
     "prettier": "^3.9.6",
+    "redis": "^6",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
     "vite": "^8.3.8",
