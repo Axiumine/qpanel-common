@@ -13,8 +13,11 @@ import { output } from './output.mjs'
 import { type ResolvedConnection, textParam } from './resolve.mjs'
 import { type ConnectionOutput, MASK } from './types.mjs'
 
-/** What the create script's `createCollection` makes: MongoDB creates a database with its first collection. */
-const FIRST_COLLECTION = 'init'
+/**
+ * The last line of the create script when a database is named. The script makes no collection: MongoDB creates a database with the
+ * application's first write, and an empty `init` collection would be a stray one. The text is fixed, with no value in it.
+ */
+const DATABASE_NOTE = "// MongoDB creates the database with the application's first write."
 
 /**
  * The database the user authenticates against. In order: the account's own (`db_account.auth_database`), the instance's
@@ -93,8 +96,7 @@ function createScript(r: ResolvedConnection, source: string): string {
     `  roles: ${roles}`,
     '})',
     ...skipped,
-    r.database === null || r.database === source ? null : useDatabase(r.database),
-    r.database === null ? null : `db.createCollection(${jsString(FIRST_COLLECTION)})`
+    r.database === null ? null : DATABASE_NOTE
   ])
 }
 

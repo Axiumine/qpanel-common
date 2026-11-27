@@ -15,6 +15,8 @@ import {
 } from './support/connection.mts'
 
 const PASSWORD = 'xS3cret-Pw'
+// The last line of a create script that names a database: fixed text, written out here so that a change to it shows.
+const DATABASE_NOTE = "// MongoDB creates the database with the application's first write."
 const URI = 'mongodb://app:xS3cret-Pw@db1.example.test:27017,db2.example.test:27017/shop?replicaSet=rs0&authSource=shop&tls=true'
 
 const REPLICA_SET = connectionInput('mongodb', {
@@ -94,7 +96,7 @@ const GOLDEN: OutputRow[] = [
       '    { role: "root", db: "admin" }',
       '  ]',
       '})',
-      'db.createCollection("init")'
+      DATABASE_NOTE
     ].join('\n'),
     true
   ]
@@ -304,7 +306,7 @@ describe('MongoDB outputs: the create script', () => {
         '    { role: "userAdmin", db: "shop" }',
         '  ]',
         '})',
-        'db.createCollection("init")'
+        DATABASE_NOTE
       ].join('\n')
     )
 
@@ -345,25 +347,29 @@ describe('MongoDB outputs: the create script', () => {
     expect(text).toContain('// skipped, not role or role@db: "read@"')
     expect(text).toContain('// skipped, not role or role@db: "@db"')
     expect(text).toContain('// skipped, not role or role@db: "bad\\u2028entry@a.b"')
-    expect(text.split('\n').filter((line) => line.startsWith('//'))).toHaveLength(3)
+    expect(text.split('\n').filter((line) => line.startsWith('// skipped'))).toHaveLength(3)
   })
 
-  it('makes the database too, in the application database, when the user is created in another', () => {
-    expect(script({ user: { authDatabase: 'admin' }, instance: { topology: 'standalone' } })).toBe(
-      [
-        'use admin',
-        'db.createUser({',
-        '  user: "app",',
-        '  pwd: "xS3cret-Pw",',
-        '  roles: []',
-        '})',
-        'use shop',
-        'db.createCollection("init")'
-      ].join('\n')
+  it('creates the user in its authentication database, selects no other, and makes no collection', () => {
+    const text = script({ user: { authDatabase: 'admin' }, instance: { topology: 'standalone' } })
+
+    expect(text).toBe(
+      ['use admin', 'db.createUser({', '  user: "app",', '  pwd: "xS3cret-Pw",', '  roles: []', '})', DATABASE_NOTE].join('\n')
     )
+    expect(text).not.toContain('createCollection')
+    expect(text.match(/^use /gm)).toHaveLength(1)
   })
 
-  it('makes no collection for a management account, which has no database', () => {
+  it('ends with the same fixed comment whatever the database is called, so no value reaches it', () => {
+    for (const name of ['shop', 'my db', 'a\nb', 'a"b', "it's", 'a;b', '\u2028']) {
+      const lines = script({ database: name }).split('\n')
+
+      expect(lines.at(-1)).toBe(DATABASE_NOTE)
+      expect(lines.filter((line) => line.startsWith('//'))).toEqual([DATABASE_NOTE])
+    }
+  })
+
+  it('makes no collection and has no note for a management account, which has no database', () => {
     expect(script({ database: null, user: { username: 'admin2', roles: ['userAdminAnyDatabase'] } })).toBe(
       [
         'use admin',
@@ -489,7 +495,8 @@ describe('MongoDB outputs: hostile text in the user, the password and the databa
       )
       expect(envVariables(outputById(outputs, 'mongodb.env-uri').text, ['MONGODB_URI'])).toEqual({ MONGODB_URI: uri })
 
-      // The create script, run against a fake `db`: one user, with the text as its name and its password, in the database.
+      // The create script, run against a fake `db`: one user, with the text as its name and its password, in the database, and no
+      // collection (`createCollection` is on the fake so that a call would show in the list).
       const created: unknown[][] = []
       const script = outputById(outputs, 'mongodb.create').text.replace(
         /^use (.*)$/gm,
@@ -508,8 +515,7 @@ describe('MongoDB outputs: hostile text in the user, the password and the databa
       await runSnippet(script, { db: fake })
       expect(created).toEqual([
         ['use', text],
-        ['createUser', { user: text, pwd: text, roles: [{ role: 'readWrite', db: text }] }],
-        ['createCollection', 'init']
+        ['createUser', { user: text, pwd: text, roles: [{ role: 'readWrite', db: text }] }]
       ])
     }
   )

@@ -221,6 +221,9 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
 - ACLs are per node in Redis and are not replicated, so the create script of a `cluster` topology opens with a `#` comment that
   says to run it on every node (replicas included), and that of a `sentinel` topology says to run it on the master and on every
   replica. Other topologies have no such line, and neither has a script that refuses the ACL.
+- The MongoDB create script makes the user in its authentication database and makes no collection. When a database is named it ends
+  with one fixed comment line, that MongoDB creates the database with the application's first write; a management account (no
+  database) has no such line.
 - Redis `database` is an index when it is canonical digits (`0` to `99999`), and a key prefix otherwise: the ACL gets
   `~<prefix>:*`. A cluster has no index.
 
