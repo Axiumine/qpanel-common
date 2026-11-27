@@ -1,0 +1,161 @@
+import { DB_ENGINES, DB_TOPOLOGIES, type DbEngine, type DbTopology } from '../db/schema.mjs'
+import { consistsOf, IDENTIFIER_CHARACTERS } from './escape.mjs'
+import { type ConnectionInput, ConnectionInputError } from './types.mjs'
+
+/** A node of the instance, checked. */
+export interface ResolvedNode {
+  readonly host: string
+  readonly port: number
+}
+
+/**
+ * A `ConnectionInput` that has been checked and normalized, which is all a per-engine builder ever sees: nodes sorted by
+ * position, an empty string turned into `null`, and every piece of text known to be well-formed and free of NUL.
+ * The password, when there is one, is the raw secret: each builder escapes it for the place it writes it to.
+ */
+export interface ResolvedConnection {
+  readonly engine: DbEngine
+  readonly topology: DbTopology
+  readonly replicaSetName: string | null
+  readonly tls: boolean
+  readonly srvHost: string | null
+  readonly params: Readonly<Record<string, unknown>>
+  readonly nodes: readonly ResolvedNode[]
+  readonly database: string | null
+  readonly username: string
+  readonly hostPattern: string | null
+  readonly roles: readonly string[]
+  readonly authDatabase: string | null
+  readonly password: string | null
+}
+
+const HOST_CHARACTERS = `${IDENTIFIER_CHARACTERS}.`
+const IPV6_CHARACTERS = '0123456789abcdefABCDEF:.'
+const MAX_PORT = 65535
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string' && value.isWellFormed() && !value.includes('\0')
+}
+
+function requiredText(value: unknown, message: string): string {
+  if (!isText(value) || value === '') {
+    throw new ConnectionInputError(message)
+  }
+
+  return value
+}
+
+/** Text, or `null` for `null` and for an empty string. Anything else is refused. */
+function optionalText(value: unknown, message: string): string | null {
+  if (value === null) {
+    return null
+  }
+
+  if (!isText(value)) {
+    throw new ConnectionInputError(message)
+  }
+
+  return value === '' ? null : value
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** A DNS name, an IPv4 address or a bracketed IPv6 address. Not a name that starts with `-`, which a command line reads as an option. */
+function isHost(host: string): boolean {
+  if (host.startsWith('[') && host.endsWith(']')) {
+    const address = host.slice(1, -1)
+
+    return address.includes(':') && consistsOf(address, IPV6_CHARACTERS)
+  }
+
+  return consistsOf(host, HOST_CHARACTERS) && !host.startsWith('-')
+}
+
+function isPort(port: unknown): port is number {
+  return Number.isInteger(port) && (port as number) >= 1 && (port as number) <= MAX_PORT
+}
+
+/** The text at `params[key]`, or `null` when it is missing, empty or not text: a param of another type is ignored. */
+export function textParam(params: Readonly<Record<string, unknown>>, key: string): string | null {
+  const value = params[key]
+
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+/**
+ * The node a single-host output names: the one with the lowest position. `resolveConnection` refuses an instance with no
+ * nodes (a MongoDB DNS seed list apart, and that is a MongoDB-only case), so the throw is for a `ResolvedConnection`
+ * built by hand.
+ */
+export function primaryNode(r: ResolvedConnection): ResolvedNode {
+  const [first] = r.nodes
+
+  if (first === undefined) {
+    throw new ConnectionInputError('The instance has no nodes')
+  }
+
+  return first
+}
+
+/**
+ * Checks `input` and returns what the builders work from. Throws `ConnectionInputError`, with a message that names the
+ * field and never the value, for anything a builder could not write safely.
+ */
+export function resolveConnection(input: ConnectionInput): ResolvedConnection {
+  const { instance, user } = input
+
+  if (!(DB_ENGINES as readonly unknown[]).includes(instance.engine)) {
+    throw new ConnectionInputError('Instance engine is not a known database engine')
+  }
+
+  if (!(DB_TOPOLOGIES as readonly unknown[]).includes(instance.topology)) {
+    throw new ConnectionInputError('Instance topology is not a known topology')
+  }
+
+  if (!isRecord(instance.params)) {
+    throw new ConnectionInputError('Instance params must be an object')
+  }
+
+  const srvHost = optionalText(instance.srvHost, 'Instance SRV host must be text or null')
+
+  if (srvHost !== null && !consistsOf(srvHost, HOST_CHARACTERS)) {
+    throw new ConnectionInputError('Instance SRV host is not a valid host name')
+  }
+
+  // A DNS seed list stands in for the nodes, so a MongoDB instance that has one may list none.
+  if (input.nodes.length === 0 && !(instance.engine === 'mongodb' && srvHost !== null)) {
+    throw new ConnectionInputError('The instance has no nodes')
+  }
+
+  for (const node of input.nodes) {
+    if (!isText(node.host) || !isHost(node.host)) {
+      throw new ConnectionInputError('Node host is not a valid host name or address')
+    }
+
+    if (!isPort(node.port)) {
+      throw new ConnectionInputError('Node port must be an integer from 1 to 65535')
+    }
+
+    if (!Number.isInteger(node.position)) {
+      throw new ConnectionInputError('Node position must be an integer')
+    }
+  }
+
+  return {
+    engine: instance.engine,
+    topology: instance.topology,
+    replicaSetName: optionalText(instance.replicaSetName, 'Instance replica set name must be text or null'),
+    tls: Object.is(instance.tls, true),
+    srvHost,
+    params: instance.params,
+    nodes: [...input.nodes].sort((a, b) => a.position - b.position).map(({ host, port }) => ({ host, port })),
+    database: optionalText(input.database, 'Database name must be text or null'),
+    username: requiredText(user.username, 'User name must be non-empty text'),
+    hostPattern: optionalText(user.hostPattern, 'Host pattern must be text or null'),
+    roles: user.roles.filter((role) => role !== '').map((role) => requiredText(role, 'Role must be text')),
+    authDatabase: optionalText(user.authDatabase, 'Authentication database must be text or null'),
+    password: input.password === null ? null : requiredText(input.password, 'Password must be non-empty text or null')
+  }
+}

@@ -46,6 +46,14 @@
       "types": "./dist/catalogues/roles.d.mts",
       "import": "./dist/catalogues/roles.mjs"
     },
+    "./connection/outputs": {
+      "types": "./dist/connection/outputs.d.mts",
+      "import": "./dist/connection/outputs.mjs"
+    },
+    "./connection/types": {
+      "types": "./dist/connection/types.d.mts",
+      "import": "./dist/connection/types.mjs"
+    },
     "./db/createDatabase": {
       "types": "./dist/db/createDatabase.d.mts",
       "import": "./dist/db/createDatabase.mjs"

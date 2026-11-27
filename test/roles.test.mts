@@ -7,6 +7,7 @@ import {
   MONGODB_DATABASE_ROLES,
   MONGODB_ROLES,
   type MongoRole,
+  MYSQL_GLOBAL_PRIVILEGES,
   MYSQL_PRIVILEGES,
   parseMongoRole,
   POSTGRES_ATTRIBUTES,
@@ -117,6 +118,25 @@ describe('the catalogues', () => {
       'USAGE'
     ])
     expect(new Set(MYSQL_PRIVILEGES).size).toBe(MYSQL_PRIVILEGES.length)
+  })
+
+  it('marks the MySQL privileges that exist only on the server, which GRANT takes on *.* and never on one database', () => {
+    expect(MYSQL_GLOBAL_PRIVILEGES).toEqual([
+      'RELOAD',
+      'PROCESS',
+      'REPLICATION SLAVE',
+      'REPLICATION CLIENT',
+      'SHOW DATABASES',
+      'SHUTDOWN',
+      'SUPER',
+      'FILE',
+      'CREATE USER',
+      'CREATE ROLE',
+      'DROP ROLE',
+      'CREATE TABLESPACE'
+    ])
+
+    for (const privilege of MYSQL_GLOBAL_PRIVILEGES) expect(MYSQL_PRIVILEGES).toContain(privilege)
   })
 
   it('gives Redis the example rule of plan section 2, as a suggestion', () => {

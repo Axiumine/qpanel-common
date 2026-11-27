@@ -1,0 +1,516 @@
+import { describe, expect, it } from 'vitest'
+
+import { buildConnectionOutputs } from '../src/connection/outputs.mts'
+import { MASK } from '../src/connection/types.mts'
+import {
+  connectionInput,
+  envVariables,
+  HOSTILE_TEXTS,
+  masked,
+  outputById,
+  type OutputRow,
+  rows,
+  runSnippet,
+  shellCall
+} from './support/connection.mts'
+
+const PASSWORD = 'xS3cret-Pw'
+const URI = 'mongodb://app:xS3cret-Pw@db1.example.test:27017,db2.example.test:27017/shop?replicaSet=rs0&authSource=shop&tls=true'
+
+const REPLICA_SET = connectionInput('mongodb', {
+  instance: { topology: 'replica_set', replicaSetName: 'rs0', tls: true },
+  nodes: [
+    { host: 'db2.example.test', port: 27017, position: 1 },
+    { host: 'db1.example.test', port: 27017, position: 0 }
+  ],
+  user: { roles: ['readWrite', 'read@reports', 'root'] },
+  password: PASSWORD
+})
+
+const GOLDEN: OutputRow[] = [
+  ['mongodb.uri', 'uri', 'text', 'Connection string', URI, true],
+  ['mongodb.mongosh', 'command', 'shell', 'mongosh, with the connection string', `mongosh '${URI}'`, true],
+  [
+    'mongodb.mongosh-flags',
+    'command',
+    'shell',
+    'mongosh, asking for the password',
+    "mongosh --host 'rs0/db1.example.test:27017,db2.example.test:27017' --tls -u 'app' --authenticationDatabase 'shop' -p",
+    false
+  ],
+  [
+    'mongodb.node',
+    'snippet',
+    'javascript',
+    'Node.js driver',
+    [
+      "import { MongoClient } from 'mongodb'",
+      '',
+      `const client = new MongoClient("${URI}")`,
+      'await client.connect()',
+      'const db = client.db("shop")'
+    ].join('\n'),
+    true
+  ],
+  [
+    'mongodb.mongoose',
+    'snippet',
+    'javascript',
+    'Mongoose',
+    ["import mongoose from 'mongoose'", '', `await mongoose.connect("${URI}", { dbName: "shop" })`].join('\n'),
+    true
+  ],
+  ['mongodb.compass', 'uri', 'text', 'MongoDB Compass connection string', URI, true],
+  ['mongodb.env-uri', 'env', 'dotenv', 'Environment variable', `MONGODB_URI='${URI}'`, true],
+  [
+    'mongodb.env',
+    'env',
+    'dotenv',
+    'Environment variables, split',
+    [
+      "MONGODB_HOSTS='db1.example.test:27017,db2.example.test:27017'",
+      "MONGODB_DATABASE='shop'",
+      "MONGODB_USER='app'",
+      "MONGODB_PASSWORD='xS3cret-Pw'",
+      "MONGODB_AUTH_SOURCE='shop'",
+      "MONGODB_REPLICA_SET='rs0'",
+      "MONGODB_TLS='true'"
+    ].join('\n'),
+    true
+  ],
+  [
+    'mongodb.create',
+    'script',
+    'javascript',
+    'Create script (mongosh)',
+    [
+      'use shop',
+      'db.createUser({',
+      '  user: "app",',
+      '  pwd: "xS3cret-Pw",',
+      '  roles: [',
+      '    { role: "readWrite", db: "shop" },',
+      '    { role: "read", db: "reports" },',
+      '    { role: "root", db: "admin" }',
+      '  ]',
+      '})',
+      'db.createCollection("init")'
+    ].join('\n'),
+    true
+  ]
+]
+
+function build(overrides: Parameters<typeof connectionInput>[1]): ReturnType<typeof buildConnectionOutputs> {
+  return buildConnectionOutputs(connectionInput('mongodb', overrides))
+}
+
+describe('MongoDB outputs: a replica set with TLS', () => {
+  it('writes every output of plan section 5, in order', () => {
+    expect(rows(buildConnectionOutputs(REPLICA_SET))).toEqual(GOLDEN)
+  })
+
+  it('writes the same outputs with the mask where the password goes, before the reveal', () => {
+    const before = rows(buildConnectionOutputs({ ...REPLICA_SET, password: null }))
+
+    expect(before).toEqual(GOLDEN.map((row) => masked(row, PASSWORD)))
+    expect(before.map((row) => row[4]).join('\n')).not.toContain('S3cret')
+    expect(outputById(buildConnectionOutputs({ ...REPLICA_SET, password: null }), 'mongodb.uri').text).toBe(
+      `mongodb://app:${MASK}@db1.example.test:27017,db2.example.test:27017/shop?replicaSet=rs0&authSource=shop&tls=true`
+    )
+  })
+})
+
+describe('MongoDB outputs: the connection string', () => {
+  it('lists the hosts in node order and leaves out replicaSet, authSource aside, when there is no replica set and no TLS', () => {
+    const uri = outputById(build({ nodes: [{ host: 'db1.example.test', port: 27018, position: 0 }] }), 'mongodb.uri').text
+
+    expect(uri).toBe('mongodb://app:xS3cret-Pw@db1.example.test:27018/shop?authSource=shop')
+  })
+
+  it('ignores a replica set name when the topology is not a replica set', () => {
+    for (const topology of ['standalone', 'sharded'] as const) {
+      expect(outputById(build({ instance: { topology, replicaSetName: 'rs0' } }), 'mongodb.uri').text).not.toContain(
+        'replicaSet'
+      )
+    }
+
+    expect(outputById(build({ instance: { topology: 'replica_set', replicaSetName: 'rs0' } }), 'mongodb.uri').text).toContain(
+      '?replicaSet=rs0&'
+    )
+  })
+
+  it('leaves out replicaSet for a replica set that has no name', () => {
+    expect(outputById(build({ instance: { topology: 'replica_set', replicaSetName: null } }), 'mongodb.uri').text).toBe(
+      'mongodb://app:xS3cret-Pw@db1.example.test:27017/shop?authSource=shop'
+    )
+  })
+
+  it('is mongodb+srv:// with the seed host and no port when the instance has one', () => {
+    const outputs = build({
+      instance: { srvHost: 'seed.example.test', topology: 'replica_set', replicaSetName: 'rs0', tls: true },
+      nodes: []
+    })
+
+    expect(outputById(outputs, 'mongodb.uri').text).toBe(
+      'mongodb+srv://app:xS3cret-Pw@seed.example.test/shop?replicaSet=rs0&authSource=shop&tls=true'
+    )
+    expect(outputById(outputs, 'mongodb.env').text).toContain("MONGODB_SRV_HOST='seed.example.test'")
+    expect(outputById(outputs, 'mongodb.env').text).not.toContain('MONGODB_HOSTS')
+  })
+
+  it('leaves out the mongosh --host command for a DNS seed list, which --host cannot take', () => {
+    const ids = build({ instance: { srvHost: 'seed.example.test' }, nodes: [] }).map((output) => output.id)
+
+    expect(ids).toEqual(GOLDEN.map((row) => row[0]).filter((id) => id !== 'mongodb.mongosh-flags'))
+  })
+
+  it('writes the mongosh --host command with no replica set name and no --tls for a standalone instance without TLS', () => {
+    expect(outputById(build({}), 'mongodb.mongosh-flags').text).toBe(
+      "mongosh --host 'db1.example.test:27017' -u 'app' --authenticationDatabase 'shop' -p"
+    )
+    expect(outputById(build({ instance: { tls: true } }), 'mongodb.mongosh-flags').text).toBe(
+      "mongosh --host 'db1.example.test:27017' --tls -u 'app' --authenticationDatabase 'shop' -p"
+    )
+  })
+
+  it('writes the split variables with no replica set and no TLS line for a standalone instance without TLS', () => {
+    expect(outputById(build({}), 'mongodb.env').text).toBe(
+      [
+        "MONGODB_HOSTS='db1.example.test:27017'",
+        "MONGODB_DATABASE='shop'",
+        "MONGODB_USER='app'",
+        "MONGODB_PASSWORD='xS3cret-Pw'",
+        "MONGODB_AUTH_SOURCE='shop'"
+      ].join('\n')
+    )
+  })
+
+  it('has no database in the path for a management account, which connects to the instance', () => {
+    const outputs = build({ database: null, user: { username: 'root' } })
+
+    expect(outputById(outputs, 'mongodb.uri').text).toBe('mongodb://root:xS3cret-Pw@db1.example.test:27017/?authSource=admin')
+  })
+
+  it('encodes the database and the replica set name', () => {
+    const outputs = build({ database: 'my db', instance: { topology: 'replica_set', replicaSetName: 'rs 0/a' } })
+
+    expect(outputById(outputs, 'mongodb.uri').text).toBe(
+      'mongodb://app:xS3cret-Pw@db1.example.test:27017/my%20db?replicaSet=rs%200%2Fa&authSource=my%20db'
+    )
+  })
+
+  it('names an IPv6 node with its brackets', () => {
+    const outputs = build({ nodes: [{ host: '[::1]', port: 27017, position: 0 }] })
+
+    expect(outputById(outputs, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]:27017/shop?authSource=shop')
+    expect(outputById(outputs, 'mongodb.mongosh-flags').text).toContain("--host '[::1]:27017'")
+  })
+})
+
+describe('MongoDB outputs: the authentication database', () => {
+  const source = (overrides: Parameters<typeof connectionInput>[1]): string =>
+    /authSource=([^&]*)/.exec(outputById(build(overrides), 'mongodb.uri').text)?.[1] ?? 'none'
+
+  it('is the account own first, then the instance default, then the application database, then admin', () => {
+    expect(source({ user: { authDatabase: 'accounts' }, instance: { params: { authSource: 'admin' } } })).toBe('accounts')
+    expect(source({ instance: { params: { authSource: 'auth' } } })).toBe('auth')
+    expect(source({ database: 'shop' })).toBe('shop')
+    expect(source({ database: null })).toBe('admin')
+  })
+
+  it('ignores a param that is not text or is empty', () => {
+    expect(source({ instance: { params: { authSource: 5 } } })).toBe('shop')
+    expect(source({ instance: { params: { authSource: '' } } })).toBe('shop')
+  })
+
+  it('reaches mongosh, the split variables and the create script', () => {
+    const outputs = build({ user: { authDatabase: 'accounts' } })
+
+    expect(outputById(outputs, 'mongodb.mongosh-flags').text).toContain("--authenticationDatabase 'accounts'")
+    expect(outputById(outputs, 'mongodb.env').text).toContain("MONGODB_AUTH_SOURCE='accounts'")
+    expect(outputById(outputs, 'mongodb.create').text.split('\n')[0]).toBe('use accounts')
+  })
+})
+
+describe('MongoDB outputs: the driver snippets', () => {
+  it('leave out the database for a management account', () => {
+    const outputs = build({ database: null })
+
+    expect(outputById(outputs, 'mongodb.node').text).not.toContain('client.db')
+    expect(outputById(outputs, 'mongodb.mongoose').text).toBe(
+      'import mongoose from \'mongoose\'\n\nawait mongoose.connect("mongodb://app:xS3cret-Pw@db1.example.test:27017/?authSource=admin")'
+    )
+    expect(outputById(outputs, 'mongodb.env').text).not.toContain('MONGODB_DATABASE')
+  })
+
+  it('construct the client with the connection string, and select the database', async () => {
+    const calls: unknown[][] = []
+
+    class MongoClient {
+      constructor(uri: string) {
+        calls.push(['MongoClient', uri])
+      }
+
+      connect(): Promise<void> {
+        calls.push(['connect'])
+
+        return Promise.resolve()
+      }
+
+      db(name: string): object {
+        calls.push(['db', name])
+
+        return {}
+      }
+    }
+
+    await runSnippet(outputById(buildConnectionOutputs(REPLICA_SET), 'mongodb.node').text, { MongoClient })
+
+    expect(calls).toEqual([['MongoClient', URI], ['connect'], ['db', 'shop']])
+  })
+
+  it('call mongoose with the connection string and the database name', async () => {
+    const calls: unknown[][] = []
+    const mongoose = {
+      connect: (...args: unknown[]): Promise<void> => {
+        calls.push(args)
+
+        return Promise.resolve()
+      }
+    }
+
+    await runSnippet(outputById(buildConnectionOutputs(REPLICA_SET), 'mongodb.mongoose').text, { mongoose })
+
+    expect(calls).toEqual([[URI, { dbName: 'shop' }]])
+  })
+})
+
+describe('MongoDB outputs: the create script', () => {
+  const script = (overrides: Parameters<typeof connectionInput>[1]): string =>
+    outputById(build(overrides), 'mongodb.create').text
+
+  it('gives a role with no database the application database, or admin for the roles that exist only there', () => {
+    expect(script({ user: { roles: ['read', 'readWrite', 'dbAdmin', 'dbOwner', 'userAdmin'] } })).toBe(
+      [
+        'use shop',
+        'db.createUser({',
+        '  user: "app",',
+        '  pwd: "xS3cret-Pw",',
+        '  roles: [',
+        '    { role: "read", db: "shop" },',
+        '    { role: "readWrite", db: "shop" },',
+        '    { role: "dbAdmin", db: "shop" },',
+        '    { role: "dbOwner", db: "shop" },',
+        '    { role: "userAdmin", db: "shop" }',
+        '  ]',
+        '})',
+        'db.createCollection("init")'
+      ].join('\n')
+    )
+
+    for (const role of [
+      'clusterAdmin',
+      'clusterManager',
+      'clusterMonitor',
+      'hostManager',
+      'backup',
+      'restore',
+      'readAnyDatabase',
+      'readWriteAnyDatabase',
+      'userAdminAnyDatabase',
+      'dbAdminAnyDatabase',
+      'root'
+    ]) {
+      expect(script({ user: { roles: [role] } })).toContain(`{ role: "${role}", db: "admin" }`)
+    }
+  })
+
+  it('keeps the database a role names, and gives a free role the application database', () => {
+    const text = script({ user: { roles: ['readWrite@other', 'root@other', 'myCustomRole', 'myCustomRole@third'] } })
+
+    expect(text).toContain('{ role: "readWrite", db: "other" }')
+    expect(text).toContain('{ role: "root", db: "other" }')
+    expect(text).toContain('{ role: "myCustomRole", db: "shop" }')
+    expect(text).toContain('{ role: "myCustomRole", db: "third" }')
+  })
+
+  it('writes an empty list of roles for no role', () => {
+    expect(script({ user: { roles: [] } })).toContain('  roles: []\n})')
+  })
+
+  it('says which entries it skipped, as comments that cannot end early', () => {
+    const text = script({ user: { roles: ['read@', 'readWrite', '@db', 'bad\u2028entry@a.b'] } })
+
+    expect(text).toContain('{ role: "readWrite", db: "shop" }')
+    expect(text).toContain('// skipped, not role or role@db: "read@"')
+    expect(text).toContain('// skipped, not role or role@db: "@db"')
+    expect(text).toContain('// skipped, not role or role@db: "bad\\u2028entry@a.b"')
+    expect(text.split('\n').filter((line) => line.startsWith('//'))).toHaveLength(3)
+  })
+
+  it('makes the database too, in the application database, when the user is created in another', () => {
+    expect(script({ user: { authDatabase: 'admin' }, instance: { topology: 'standalone' } })).toBe(
+      [
+        'use admin',
+        'db.createUser({',
+        '  user: "app",',
+        '  pwd: "xS3cret-Pw",',
+        '  roles: []',
+        '})',
+        'use shop',
+        'db.createCollection("init")'
+      ].join('\n')
+    )
+  })
+
+  it('makes no collection for a management account, which has no database', () => {
+    expect(script({ database: null, user: { username: 'admin2', roles: ['userAdminAnyDatabase'] } })).toBe(
+      [
+        'use admin',
+        'db.createUser({',
+        '  user: "admin2",',
+        '  pwd: "xS3cret-Pw",',
+        '  roles: [',
+        '    { role: "userAdminAnyDatabase", db: "admin" }',
+        '  ]',
+        '})'
+      ].join('\n')
+    )
+  })
+
+  it('gives a management account the roles that are not admin-only on its authentication database', () => {
+    expect(script({ database: null, user: { authDatabase: 'accounts', roles: ['readWrite'] } })).toContain(
+      '{ role: "readWrite", db: "accounts" }'
+    )
+  })
+
+  it.each([
+    ['a space', 'my db'],
+    ['a dot', 'a.b'],
+    ['a quote', 'a"b'],
+    ['a line break', 'a\nb'],
+    ['a semicolon', 'a;b'],
+    ['nothing but a hyphen', '-']
+  ])('selects a database with %s without letting it become code', (_label, name) => {
+    const text = script({ database: name })
+    const first = text.split('\n')[0] as string
+
+    // `use` takes the rest of the line as a name, so only a plain one gets it; any other goes through a JSON string.
+    expect(first).toBe(name === '-' ? 'use -' : `db = db.getSiblingDB(${JSON.stringify(name)})`)
+  })
+})
+
+describe('MongoDB outputs: hostile text in the user, the password and the database', () => {
+  it.each(HOSTILE_TEXTS.map((text) => [JSON.stringify(text), text] as const))(
+    'is carried exactly, in every place: %s',
+    async (_label, text) => {
+      const outputs = buildConnectionOutputs(
+        connectionInput('mongodb', {
+          instance: { topology: 'replica_set', replicaSetName: text, tls: true },
+          database: text,
+          user: { username: text, roles: ['readWrite'] },
+          password: text
+        })
+      )
+      const uri = outputById(outputs, 'mongodb.uri').text
+      const credentials =
+        /^mongodb:\/\/([^:@/]*):([^@/]*)@db1\.example\.test:27017\/([^?]*)\?replicaSet=([^&]*)&authSource=([^&]*)&tls=true$/.exec(
+          uri
+        )
+
+      // The URI: user, password, database, replica set and auth source all decode to the text, and nothing else got in.
+      expect(credentials?.slice(1).map((part) => decodeURIComponent(part))).toEqual([text, text, text, text, text])
+      expect(uri).toMatch(/^[A-Za-z0-9\-_.~%:/@?&=,]*$/)
+
+      // The shell commands: the program receives the URI, and the user and the auth source, as they are.
+      expect(shellCall(outputById(outputs, 'mongodb.mongosh').text, 'mongosh').args).toEqual([uri])
+      expect(shellCall(outputById(outputs, 'mongodb.mongosh-flags').text, 'mongosh').args).toEqual([
+        '--host',
+        `${text}/db1.example.test:27017`,
+        '--tls',
+        '-u',
+        text,
+        '--authenticationDatabase',
+        text,
+        '-p'
+      ])
+
+      // The snippets: the string they build the client with is the URI.
+      const calls: unknown[][] = []
+
+      await runSnippet(outputById(outputs, 'mongodb.node').text, {
+        MongoClient: class {
+          constructor(...args: unknown[]) {
+            calls.push(args)
+          }
+
+          connect(): Promise<void> {
+            return Promise.resolve()
+          }
+
+          db(name: string): object {
+            calls.push([name])
+
+            return {}
+          }
+        }
+      })
+      await runSnippet(outputById(outputs, 'mongodb.mongoose').text, {
+        mongoose: {
+          connect: (...args: unknown[]): Promise<void> => {
+            calls.push(args)
+
+            return Promise.resolve()
+          }
+        }
+      })
+      expect(calls).toEqual([[uri], [text], [uri, { dbName: text }]])
+
+      // The env blocks: a value an env file can carry is set to exactly the text, and one it cannot is not set.
+      const writable = !text.includes("'") && !text.includes('\n') && !text.includes('\r')
+      const split = envVariables(outputById(outputs, 'mongodb.env').text, [
+        'MONGODB_DATABASE',
+        'MONGODB_USER',
+        'MONGODB_PASSWORD',
+        'MONGODB_AUTH_SOURCE',
+        'MONGODB_REPLICA_SET'
+      ])
+
+      expect(split).toEqual(
+        writable
+          ? {
+              MONGODB_DATABASE: text,
+              MONGODB_USER: text,
+              MONGODB_PASSWORD: text,
+              MONGODB_AUTH_SOURCE: text,
+              MONGODB_REPLICA_SET: text
+            }
+          : {}
+      )
+      expect(envVariables(outputById(outputs, 'mongodb.env-uri').text, ['MONGODB_URI'])).toEqual({ MONGODB_URI: uri })
+
+      // The create script, run against a fake `db`: one user, with the text as its name and its password, in the database.
+      const created: unknown[][] = []
+      const script = outputById(outputs, 'mongodb.create').text.replace(
+        /^use (.*)$/gm,
+        (_line, name: string) => `db = db.getSiblingDB(${JSON.stringify(name)})`
+      )
+      const fake: Record<string, unknown> = {
+        getSiblingDB: (name: string) => {
+          created.push(['use', name])
+
+          return fake
+        },
+        createUser: (document: unknown) => created.push(['createUser', document]),
+        createCollection: (name: string) => created.push(['createCollection', name])
+      }
+
+      await runSnippet(script, { db: fake })
+      expect(created).toEqual([
+        ['use', text],
+        ['createUser', { user: text, pwd: text, roles: [{ role: 'readWrite', db: text }] }],
+        ['createCollection', 'init']
+      ])
+    }
+  )
+})

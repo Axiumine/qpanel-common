@@ -12,7 +12,7 @@ traps of this repo. The reference project is the blueprint's `BEs/marketplace-co
 | why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
 | what changed in each release | [`CHANGELOG.md`](./CHANGELOG.md) |
 
-Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory) and `src/catalogues/` (role catalogues).
+Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/catalogues/` (role catalogues) and `src/connection/` (connection strings and create scripts).
 
 ## Hard rules
 
@@ -39,6 +39,13 @@ the cause is not chained.
 ⚠️ **`src/catalogues/` and `src/connection/` are browser-safe (ADR-010).** They ship to the SPA: no `node:` import, no Node builtin, no
 package, no Node global (`Buffer`, `process`). ESLint (`eslint.config.js`) and `test/browserSafe.test.mts` (which also follows the
 imports, type-only ones excepted) fail on it. Do not widen either lock; write the function without Node.
+
+⚠️ **`src/connection/` writes text that a shell, a SQL server, a URI parser or `redis-cli` will read, so every value goes through the
+escaper of the place it lands** (`escape.mts`). Never interpolate a user name, a password, a database, a host pattern or a role into
+a template by hand. A new output means a new case in the hostile-text tests (`HOSTILE_TEXTS` in `test/support/connection.mts`), which
+run the shell outputs through `bash`, the snippets through a fake driver and the SQL through a statement splitter, not a string
+comparison. A privilege or ACL rule the catalogue does not accept is counted in a comment, never written. `password: null` writes the
+fixed `MASK`, never a part of the secret, and `ConnectionInputError` never quotes a value.
 
 ⚠️ **No data in errors, logs or messages.** Not the plaintext, not a key, not an id, not a parser's excerpt (`JSON.parse` quotes
 the text around a failure, and for the master key file that text is a key: the message is fixed and the cause is not chained).

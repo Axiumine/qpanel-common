@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
  * import, import nothing from outside the package, so no `node:` module, no Node builtin and no package. ESLint
  * (`eslint.config.js`) says the same thing at edit time; this is the second lock, and it follows imports.
  */
-const BROWSER_SAFE_DIRECTORIES = ['src/catalogues']
+const BROWSER_SAFE_DIRECTORIES = ['src/catalogues', 'src/connection']
 
 /**
  * The module specifiers the compiled file will load at run time: `import … from`, `import '…'`, `export … from`, `import('…')`

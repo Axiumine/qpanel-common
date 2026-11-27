@@ -29,6 +29,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'MONGODB_ADMIN_ROLES',
     'MONGODB_DATABASE_ROLES',
     'MONGODB_ROLES',
+    'MYSQL_GLOBAL_PRIVILEGES',
     'MYSQL_PRIVILEGES',
     'POSTGRES_ATTRIBUTES',
     'POSTGRES_MEMBERSHIPS',
@@ -39,6 +40,8 @@ const PUBLIC_API: Record<string, string[]> = {
     'isRedisAclRule',
     'parseMongoRole'
   ],
+  './connection/outputs': ['buildConnectionOutputs'],
+  './connection/types': ['ConnectionInputError', 'MASK'],
   './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
   './db/schema': ['DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS'],
   './encryption/masterKeyRing': [
@@ -68,7 +71,15 @@ const PUBLIC_API: Record<string, string[]> = {
  * ⚠️ Checked in both directions: an entry naming a file that no longer exists is a finding, and so is an entry naming
  * a file somebody has since exported.
  */
-const INTERNAL_MODULES = new Set<string>([])
+const INTERNAL_MODULES = new Set<string>([
+  './connection/escape',
+  './connection/mongodb',
+  './connection/mysql',
+  './connection/output',
+  './connection/postgres',
+  './connection/redis',
+  './connection/resolve'
+])
 
 function walkMjsFiles(directory: string): string[] {
   const found: string[] = []
@@ -171,6 +182,9 @@ describe('the built package', () => {
       ).trim()
 
     expect(run('@thedoctorweb_agency/qpanel-common/catalogues/roles')).toBe(PUBLIC_API['./catalogues/roles']?.join())
+    expect(run('@thedoctorweb_agency/qpanel-common/connection/outputs')).toBe(PUBLIC_API['./connection/outputs']?.join())
+    expect(run('@thedoctorweb_agency/qpanel-common/connection/types')).toBe(PUBLIC_API['./connection/types']?.join())
+    expect(run('@thedoctorweb_agency/qpanel-common/connection/escape')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED')
     expect(run('@thedoctorweb_agency/qpanel-common/db/createDatabase')).toBe(PUBLIC_API['./db/createDatabase']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/db/schema')).toBe(PUBLIC_API['./db/schema']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/encryption/secretCipher')).toBe(

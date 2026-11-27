@@ -6,8 +6,9 @@ qPanel shared library: DB types, encryption, session helpers, connection builder
 has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`.
 Nothing here listens on a port, reads an environment variable or logs.
 
-> **Status (0.1.0, unreleased):** the envelope encryption of the `secret` table, the Kysely database types and factory, and the
-> role catalogues. Session and rate-limit helpers and connection-string builders land here as the phases that need them arrive.
+> **Status (0.1.0, unreleased):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
+> catalogues, and the connection-string and create-script builders. Session and rate-limit helpers land here as the phases that
+> need them arrive.
 
 ## Modules
 
@@ -16,6 +17,8 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | Import | What |
 |---|---|
 | `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
+| `@thedoctorweb_agency/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
+| `@thedoctorweb_agency/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the three enums as constants and types, the schema name |
 | `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
@@ -66,6 +69,50 @@ checkRoles('mongodb', ['readWrite@shop', 'myCustomRole']) // { known: ['readWrit
   a single non-blank line is `known` (`isRedisAclRule`).
 - The module, like the connection builders, runs in the browser (ADR-010): no `node:` import and no Node global, enforced by ESLint
   and `test/browserSafe.test.mts`.
+
+## Connection strings and create scripts
+
+```ts
+import { buildConnectionOutputs } from '@thedoctorweb_agency/qpanel-common/connection/outputs'
+
+// Before the reveal: every output that holds the password carries the fixed mask `********` in its place.
+const masked = buildConnectionOutputs({ instance, nodes, database, user, password: null })
+// After `revealSecret`: the same ids, with the password in each place it goes.
+const revealed = buildConnectionOutputs({ instance, nodes, database, user, password })
+```
+
+The input is a plain description (`ConnectionInput`): the instance (`engine`, `topology`, `replicaSetName`, `tls`, `srvHost`,
+`params`), its `nodes` (`host`, `port`, `position`), the `database` (`null` for a management account), the `user` (`username`,
+`hostPattern`, `roles`, `authDatabase`) and `password`. The output is a list of `{ id, kind, language, label, text, secret }`. The
+ids are stable and the same masked or revealed, so the SPA builds once, calls `revealSecret`, and builds again. `secret` is `false`
+only for the output that never holds the password (`mongodb.mongosh-flags`, which asks for it).
+
+| Engine | Ids, in order |
+|---|---|
+| MongoDB | `mongodb.uri`, `mongodb.mongosh`, `mongodb.mongosh-flags`, `mongodb.node`, `mongodb.mongoose`, `mongodb.compass`, `mongodb.env-uri`, `mongodb.env`, `mongodb.create` |
+| PostgreSQL | `postgres.uri`, `postgres.dsn`, `postgres.psql`, `postgres.env`, `postgres.env-uri`, `postgres.jdbc`, `postgres.pool`, `postgres.create` |
+| MySQL | `mysql.uri`, `mysql.cli`, `mysql.jdbc`, `mysql.mysql2`, `mysql.env`, `mysql.env-uri`, `mysql.create` |
+| Redis | `redis.uri`, `redis.cli`, `redis.node`, `redis.ioredis`, `redis.create`; a Sentinel topology gets `redis.sentinel` and `redis.create` only |
+
+Escaping is the point of the module, and it is done per place the value lands: a URI percent-encodes user and password (also
+`! ' ( ) *`, which `encodeURIComponent` leaves bare); a shell command single-quotes (`'\''` for a quote); a JavaScript snippet uses
+`JSON.stringify` (plus U+2028 and U+2029); PostgreSQL doubles the quote of a literal (an `E'...'` string when there is a backslash)
+and the `"` of an identifier; MySQL doubles quote and backslash, and the backtick of an identifier; a libpq DSN single-quotes;
+`redis-cli` gets a double-quoted word with `\xHH` for control characters. Tests run the shell outputs through `bash`, the JavaScript
+ones through a fake driver, the env blocks through `eval`, and the SQL ones through a statement splitter, with quotes, backslashes,
+`$`, backticks, spaces, `@:/?#%`, Unicode and line breaks in the user, the password and the database.
+
+- Input it cannot write safely throws `ConnectionInputError` with a fixed message that names the field and never the value: no
+  node (a MongoDB DNS seed list apart), a host that is not a host name, an IPv4 or a bracketed IPv6 address, a port outside 1 to
+  65535, an empty user name or password, text with a NUL or a lone surrogate.
+- A value an env file cannot carry (a quote or a line break) is not written: the line is a `#` comment that says so. The same goes
+  for a Redis `ACL SETUSER` whose user name, password or key prefix has whitespace, and for a MySQL privilege or a Redis rule the
+  catalogue does not accept: it is counted in a comment and never put in the SQL.
+- `instance.params` keys that are read (a value of another type is ignored): `authSource` (MongoDB), `sslmode` (PostgreSQL;
+  `disable` for an instance without TLS and `require` for one with it, when absent), `db` (Redis index) and `charset` and
+  `collation` (MySQL).
+- Redis `database` is an index when it is canonical digits (`0` to `99999`), and a key prefix otherwise: the ACL gets
+  `~<prefix>:*`. A cluster has no index.
 
 ## Encryption (ADR-007)
 

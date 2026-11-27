@@ -1,0 +1,87 @@
+import type { DbEngine, DbTopology } from '../db/schema.mjs'
+
+/**
+ * What the SPA shows in place of a password it has not revealed yet. Fixed, so a masked output never carries a partial
+ * secret: not a length, not a prefix, not a hash.
+ */
+export const MASK = '********'
+
+/**
+ * The input of the builders is unusable: a host that is not a host name, a port out of range, no nodes, an empty user
+ * name, an empty password, text that is not well-formed Unicode or holds a NUL.
+ *
+ * ⚠️ The message is fixed and names only the field: it never quotes the value, because the value may be a user name, a
+ * host or the password itself.
+ */
+export class ConnectionInputError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ConnectionInputError'
+  }
+}
+
+/**
+ * One `db_instance`, as the builders need it. `params` is the instance's `jsonb` of engine defaults; these keys are read, and
+ * a value of another type is ignored:
+ * - `authSource` (MongoDB, text): the authentication database, when neither the user nor the database decides it.
+ * - `sslmode` (PostgreSQL, text): `disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`.
+ * - `db` (Redis, integer or digits): the database index of an account that names no database.
+ * - `charset` and `collation` (MySQL, text): the character set and collation `CREATE DATABASE` uses.
+ */
+export interface InstanceDescription {
+  readonly engine: DbEngine
+  readonly topology: DbTopology
+  /** The MongoDB replica set name, or the Redis Sentinel master name. */
+  readonly replicaSetName: string | null
+  readonly tls: boolean
+  /** MongoDB's DNS seed list host: when set, the URI is `mongodb+srv://` and the nodes are not listed. */
+  readonly srvHost: string | null
+  readonly params: Readonly<Record<string, unknown>>
+}
+
+/** One `db_instance_node`. The nodes are listed in `position` order, the first being the one a single-host output names. */
+export interface NodeDescription {
+  readonly host: string
+  readonly port: number
+  readonly position: number
+}
+
+/** One `app_database_user` or `db_account`: who connects, with which roles. */
+export interface UserDescription {
+  readonly username: string
+  /** The MySQL host part of `'user'@'host'`; `%` when `null`. */
+  readonly hostPattern: string | null
+  /** Entries as `checkRoles` reads them: MongoDB `role` or `role@db`, PostgreSQL and MySQL names, one Redis ACL rule. */
+  readonly roles: readonly string[]
+  /** `db_account.auth_database`, MongoDB's `authSource`. `null` for an application user. */
+  readonly authDatabase: string | null
+}
+
+export interface ConnectionInput {
+  readonly instance: InstanceDescription
+  readonly nodes: readonly NodeDescription[]
+  /**
+   * The `app_database.name`: a database name, or for Redis a database index or key prefix. `null` for a management account,
+   * which connects to the instance and not to one database.
+   */
+  readonly database: string | null
+  readonly user: UserDescription
+  /** The revealed password, or `null` before the reveal: every output then carries `MASK` where the password goes. */
+  readonly password: string | null
+}
+
+export type OutputKind = 'uri' | 'command' | 'env' | 'snippet' | 'script'
+
+export type OutputLanguage = 'text' | 'shell' | 'dotenv' | 'javascript' | 'sql' | 'redis'
+
+/** One thing the SPA can show and copy. */
+export interface ConnectionOutput {
+  /** Stable across calls and across masked and revealed: `mongodb.uri`, `postgres.psql`, … */
+  readonly id: string
+  readonly kind: OutputKind
+  readonly language: OutputLanguage
+  readonly label: string
+  readonly text: string
+  /** `true` when the password is part of `text` (the mask until it is revealed); `false` when `text` is the same either way. */
+  readonly secret: boolean
+}

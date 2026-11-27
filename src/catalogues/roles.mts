@@ -95,6 +95,25 @@ export const MYSQL_PRIVILEGES = [
 ] as const
 
 /**
+ * The MySQL privileges that exist only globally: `GRANT … ON *.*`. A database-level grant of one is error 1221, so a create
+ * script writes them apart from the rest.
+ */
+export const MYSQL_GLOBAL_PRIVILEGES = [
+  'RELOAD',
+  'PROCESS',
+  'REPLICATION SLAVE',
+  'REPLICATION CLIENT',
+  'SHOW DATABASES',
+  'SHUTDOWN',
+  'SUPER',
+  'FILE',
+  'CREATE USER',
+  'CREATE ROLE',
+  'DROP ROLE',
+  'CREATE TABLESPACE'
+] as const
+
+/**
  * Redis has no list of roles: a user's role is one ACL rule string, and any rule that is a single non-blank line is
  * accepted (`isRedisAclRule`). These are suggestions for the form, not a catalogue.
  */
