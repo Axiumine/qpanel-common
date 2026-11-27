@@ -67,3 +67,13 @@ exclude:
   - name: ES6PreferShortImport
     paths:
       - test
+  # Generated output is not our code, and it is where a scan finds problems nobody can fix: `coverage/` is vitest's
+  # report (istanbul's prettify.js and sorter.js), `reports/` Stryker's, `.stryker-tmp/` its sandbox, `dist/` the
+  # build. All are gitignored and rewritten by the gates this scan follows. `All` is scoped to those paths only: the
+  # coverage THRESHOLD is read from coverage/lcov.info through --coverage-dir, which an exclusion does not touch.
+  - name: All
+    paths:
+      - coverage
+      - reports
+      - .stryker-tmp
+      - dist
