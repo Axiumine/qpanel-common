@@ -42,6 +42,14 @@
     "dist"
   ],
   "exports": {
+    "./db/createDatabase": {
+      "types": "./dist/db/createDatabase.d.mts",
+      "import": "./dist/db/createDatabase.mjs"
+    },
+    "./db/schema": {
+      "types": "./dist/db/schema.d.mts",
+      "import": "./dist/db/schema.mjs"
+    },
     "./encryption/masterKeyRing": {
       "types": "./dist/encryption/masterKeyRing.d.mts",
       "import": "./dist/encryption/masterKeyRing.mjs"
@@ -51,6 +59,10 @@
       "import": "./dist/encryption/secretCipher.mjs"
     }
   },
+  "dependencies": {
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
+  },
   "devDependencies": {
     "@axiumine/eslint-config-be": "^2.0.1",
     "@eslint/eslintrc": "^3.3.5",
@@ -58,6 +70,7 @@
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.1.1",
+    "@types/pg": "^8.23.1",
     "@typescript-eslint/eslint-plugin": "^8.36.0",
     "@typescript-eslint/parser": "^8.36.0",
     "@vitest/coverage-v8": "^5.1.0",

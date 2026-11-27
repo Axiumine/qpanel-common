@@ -1,14 +1,20 @@
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { DummyDriver, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely'
 import { describe, expect, it } from 'vitest'
 
 // Repo root, resolved relative to this test file (not process.cwd()).
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
+type Factory = typeof import('../../src/db/createDatabase.mts')
+type Schema = typeof import('../../src/db/schema.mts')
 type Cipher = typeof import('../../src/encryption/secretCipher.mts')
 type Ring = typeof import('../../src/encryption/masterKeyRing.mts')
 
+const loadFactory = async (): Promise<Factory> =>
+  (await import(pathToFileURL(join(root, 'dist/db/createDatabase.mjs')).href)) as Factory
+const loadSchema = async (): Promise<Schema> => (await import(pathToFileURL(join(root, 'dist/db/schema.mjs')).href)) as Schema
 const loadCipher = async (): Promise<Cipher> =>
   (await import(pathToFileURL(join(root, 'dist/encryption/secretCipher.mjs')).href)) as Cipher
 const loadRing = async (): Promise<Ring> =>
@@ -31,5 +37,33 @@ describe('dist smoke: encryption', () => {
     expect(() => decryptSecret(ring2, { ...binding, id: '7c9e6679-7425-40de-944b-e07fc1f90ae7' }, rotated)).toThrow(
       SecretDecryptionError
     )
+  })
+})
+
+describe('dist smoke: db', () => {
+  it('compiles a query through the built factory: snake_case columns in the qpanel schema', async () => {
+    const { createDatabaseFromDialect } = await loadFactory()
+    const { DATABASE_SCHEMA, DB_ENGINES } = await loadSchema()
+    const db = createDatabaseFromDialect({
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (kysely) => new PostgresIntrospector(kysely),
+      createQueryCompiler: () => new PostgresQueryCompiler()
+    })
+
+    expect(DATABASE_SCHEMA).toBe('qpanel')
+    expect(DB_ENGINES).toContain('postgres')
+    expect(db.selectFrom('dbInstanceNode').select(['idDbInstance', 'host']).compile().sql).toBe(
+      'select "id_db_instance", "host" from "qpanel"."db_instance_node"'
+    )
+  })
+
+  it('builds a pool from the built factory without connecting, and refuses a URL that is not PostgreSQL', async () => {
+    const { createPool, DatabaseConfigError } = await loadFactory()
+    const pool = createPool({ connectionString: 'postgres://u@localhost/qpanel_test', max: 2 })
+
+    expect(pool.options.max).toBe(2)
+    await pool.end()
+    expect(() => createPool({ connectionString: 'mysql://u@localhost/d' })).toThrow(DatabaseConfigError)
   })
 })

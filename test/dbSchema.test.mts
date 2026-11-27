@@ -1,0 +1,140 @@
+import type { Insertable, Selectable, Updateable } from 'kysely'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+
+import {
+  type Database,
+  DATABASE_SCHEMA,
+  DB_ENGINES,
+  DB_TOPOLOGIES,
+  type DbEngine,
+  type DbTopology,
+  type Environment,
+  ENVIRONMENTS
+} from '../src/db/schema.mts'
+
+describe('the enums of the database', () => {
+  it('names the schema qpanel', () => {
+    expect(DATABASE_SCHEMA).toBe('qpanel')
+  })
+
+  it('lists the environments in the order of the qpanel.environment enum', () => {
+    expect(ENVIRONMENTS).toEqual(['development', 'testing', 'staging', 'production'])
+  })
+
+  it('lists the engines in the order of the qpanel.db_engine enum', () => {
+    expect(DB_ENGINES).toEqual(['mongodb', 'redis', 'postgres', 'mysql'])
+  })
+
+  it('lists the topologies in the order of the qpanel.db_topology enum', () => {
+    expect(DB_TOPOLOGIES).toEqual(['standalone', 'replica_set', 'sharded', 'cluster', 'sentinel'])
+  })
+
+  it('derives the union types from the constants', () => {
+    expectTypeOf<Environment>().toEqualTypeOf<'development' | 'testing' | 'staging' | 'production'>()
+    expectTypeOf<DbEngine>().toEqualTypeOf<'mongodb' | 'redis' | 'postgres' | 'mysql'>()
+    expectTypeOf<DbTopology>().toEqualTypeOf<'standalone' | 'replica_set' | 'sharded' | 'cluster' | 'sentinel'>()
+  })
+})
+
+/** Kysely's `Insertable` is an intersection of two mapped types: flatten it so an exact object type can be compared. */
+type Flat<T> = { [K in keyof T]: T[K] }
+
+describe('the Database type', () => {
+  it('has one camelCase key per table of the migrations', () => {
+    expectTypeOf<keyof Database>().toEqualTypeOf<
+      | 'admin'
+      | 'secret'
+      | 'auditEvent'
+      | 'registrar'
+      | 'client'
+      | 'clientNote'
+      | 'domain'
+      | 'subdomain'
+      | 'service'
+      | 'datacenter'
+      | 'dbInstance'
+      | 'dbInstanceNode'
+      | 'dbAccount'
+      | 'appDatabase'
+      | 'appDatabaseUser'
+      | 'subdomainAppDatabase'
+    >()
+  })
+
+  it('reads a row with timestamps as Date, bytea as Buffer and the enums as their unions', () => {
+    expectTypeOf<Selectable<Database['secret']>>().toEqualTypeOf<{
+      id: string
+      purpose: 'db_account.password' | 'app_database_user.password'
+      ciphertext: Buffer
+      iv: Buffer
+      authTag: Buffer
+      wrappedDek: Buffer
+      keyVersion: number
+      rotatedAt: Date | null
+      createdAt: Date
+      updatedAt: Date
+    }>()
+    expectTypeOf<Selectable<Database['dbInstance']>['engine']>().toEqualTypeOf<DbEngine>()
+    expectTypeOf<Selectable<Database['dbInstance']>['topology']>().toEqualTypeOf<DbTopology>()
+    expectTypeOf<Selectable<Database['dbInstance']>['environment']>().toEqualTypeOf<Environment | null>()
+    expectTypeOf<Selectable<Database['subdomain']>['environment']>().toEqualTypeOf<Environment | null>()
+  })
+
+  it('reads the bigint identity as a string, the jsonb columns as objects and a date as its text', () => {
+    expectTypeOf<Selectable<Database['auditEvent']>['id']>().toEqualTypeOf<string>()
+    expectTypeOf<Selectable<Database['auditEvent']>['detail']>().toEqualTypeOf<Record<string, unknown>>()
+    expectTypeOf<Selectable<Database['dbInstance']>['params']>().toEqualTypeOf<Record<string, unknown>>()
+    expectTypeOf<Selectable<Database['domain']>['expiresOn']>().toEqualTypeOf<string>()
+  })
+
+  it('leaves out of an insert the ids, the timestamps and every column that has a default', () => {
+    expectTypeOf<Flat<Insertable<Database['dbInstanceNode']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idDbInstance: string
+      idDatacenter: string
+      host: string
+      port: number
+      nodeRole?: string | null
+      position?: number | undefined
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Flat<Insertable<Database['domain']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      name: string
+      idRegistrar: string
+      idClient: string
+      expiresOn: string
+      annualFeeCents: number
+      currency?: string | undefined
+      autoRenew?: boolean | undefined
+      notes?: string | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Insertable<Database['dbAccount']>['roles']>().toEqualTypeOf<string[] | undefined>()
+    expectTypeOf<Insertable<Database['admin']>['id']>().toEqualTypeOf<number | undefined>()
+  })
+
+  it('writes a jsonb column as text, and never lets an insert name the identity column', () => {
+    expectTypeOf<Insertable<Database['dbInstance']>['params']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<Updateable<Database['dbInstance']>['params']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<Insertable<Database['auditEvent']>['detail']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<Insertable<Database['auditEvent']>>().not.toHaveProperty('id')
+    expectTypeOf<Updateable<Database['auditEvent']>>().not.toHaveProperty('id')
+  })
+
+  it('requires the two keys of the link table and nothing else', () => {
+    expectTypeOf<Flat<Insertable<Database['subdomainAppDatabase']>>>().toEqualTypeOf<{
+      idSubdomain: string
+      idAppDatabaseUser: string
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
+  it('lets an update change any column a user can write, and keeps the types of a select in an update', () => {
+    expectTypeOf<Updateable<Database['client']>['archivedAt']>().toEqualTypeOf<Date | null | undefined>()
+    expectTypeOf<Updateable<Database['service']>['port']>().toEqualTypeOf<number | null | undefined>()
+  })
+})

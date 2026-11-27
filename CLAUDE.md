@@ -12,7 +12,7 @@ traps of this repo. The reference project is the blueprint's `BEs/marketplace-co
 | why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
 | what changed in each release | [`CHANGELOG.md`](./CHANGELOG.md) |
 
-Contents: `src/encryption/` (the master key ring and the secret cipher). Nothing else yet.
+Contents: `src/encryption/` (the master key ring and the secret cipher) and `src/db/` (the `Database` type and the Kysely factory).
 
 ## Hard rules
 
@@ -29,6 +29,12 @@ the mutant to the source by hand and running `yarn test`.
 key, the 12-byte IVs, the 16-byte tags. Changing any byte is a data migration with an ADR, never an edit. The known-answer test in
 `test/secretCipher.test.mts` was computed outside this code with plain `node:crypto`; it must keep passing, and it is never
 regenerated from `encryptSecret`.
+
+⚠️ **`src/db/schema.mts` mirrors the migrations of `qpanel-db-setup`, which win when they disagree.** A new table or column there
+is a change here in the same piece of work. A `date` column is typed `string` on purpose, and `createPool` is what makes that true
+(a type parser that keeps `date` as text): never type it `Date` and never build a pool for the `Database` type without it.
+`createDatabase` and `createPool` never put the connection string (it holds the password) in an error: the message is fixed and
+the cause is not chained.
 
 ⚠️ **No data in errors, logs or messages.** Not the plaintext, not a key, not an id, not a parser's excerpt (`JSON.parse` quotes
 the text around a failure, and for the master key file that text is a key: the message is fixed and the cause is not chained).

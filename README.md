@@ -3,11 +3,11 @@
 qPanel shared library: DB types, encryption, session helpers, connection builders.
 
 `@thedoctorweb_agency/qpanel-common` is a **private** npmjs package, consumed by the four services and the admin SPA of qPanel. It
-has no runtime dependency: everything is built on `node:crypto` and `node:fs`. Nothing here listens on a port, reads an
-environment variable or logs.
+has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`.
+Nothing here listens on a port, reads an environment variable or logs.
 
-> **Status (0.1.0, unreleased):** one module so far, the envelope encryption of the `secret` table. DB types, session and
-> rate-limit helpers and connection-string builders land here as the phases that need them arrive.
+> **Status (0.1.0, unreleased):** the envelope encryption of the `secret` table and the Kysely database types and factory.
+> Session and rate-limit helpers, role catalogues and connection-string builders land here as the phases that need them arrive.
 
 ## Modules
 
@@ -15,8 +15,39 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 
 | Import | What |
 |---|---|
+| `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the three enums as constants and types, the schema name |
+| `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@thedoctorweb_agency/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
+
+## Database
+
+```ts
+import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
+
+const db = createDatabase({ connectionString: process.env.DATABASE_URL, max: 10, applicationName: 'qpanel-admin-resource' })
+// -> Kysely<Database>, over a pg Pool, with WithSchemaPlugin('qpanel') and CamelCasePlugin.
+
+const nodes = await db.selectFrom('dbInstanceNode').select(['idDbInstance', 'host', 'port']).where('position', '=', 0).execute()
+// select "id_db_instance", "host", "port" from "qpanel"."db_instance_node" where "position" = $1
+
+await db.destroy() // ends the pool
+```
+
+- The keys of `Database` are the camelCase of the tables (`dbInstanceNode`), and so are the columns (`idDbInstance`). Where this
+  file and a migration disagree, the migration wins.
+- `timestamptz` is a `Date`, `bytea` a `Buffer`, a `bigint` identity (`auditEvent.id`) a `string`, `jsonb` an object when read and
+  JSON text (`JSON.stringify`) when written. ⚠️ A `date` (`domain.expiresOn`) is the string `YYYY-MM-DD`: `createPool` stops `pg`
+  from parsing it into a `Date` at local midnight, which moves the day under every time zone but the server's.
+- `CamelCasePlugin` renames the columns of a row, never the keys inside a `jsonb` value (`maintainNestedObjectKeys`).
+- A `sql` template is sent as written: the schema plugin qualifies the tables the query builder names, not raw SQL.
+- `createDatabase` and `createPool` throw `DatabaseConfigError` (a fixed message, never the connection string) for a URL that is not
+  `postgres://` or `postgresql://` and for a `max` that is not a positive integer. They open no connection until the first query.
+- `onPoolError` receives the error of an idle client the pool dropped. Without it that error is ignored, because `pg` would
+  otherwise raise an unhandled `error` event and end the process; the pool already replaces the client.
+- Services connect as `qpanel_<env>_app` (`DATABASE_URL`), never as the migrator.
+- A unit test that must not reach a database builds `createDatabaseFromDialect(dialect)` over Kysely's `DummyDriver` and
+  asserts `query.compile().sql`.
 
 ## Encryption (ADR-007)
 

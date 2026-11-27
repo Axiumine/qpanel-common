@@ -25,6 +25,8 @@ const entries = Object.entries(packageJson.exports)
  * renaming one is a breaking change: both have to be a decision made in this table, not a side effect of an edit.
  */
 const PUBLIC_API: Record<string, string[]> = {
+  './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
+  './db/schema': ['DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS'],
   './encryption/masterKeyRing': [
     'MASTER_KEY_LENGTH',
     'MasterKeyError',
@@ -122,8 +124,8 @@ describe('package.json exports map', () => {
     expect(packageJson['type']).toBe('module')
   })
 
-  it('declares no runtime dependency: the library is built on node:crypto and node:fs alone', () => {
-    expect(packageJson['dependencies']).toBeUndefined()
+  it('declares exactly the runtime dependencies a consumer needs: kysely and pg, for src/db/', () => {
+    expect(Object.keys(packageJson['dependencies'] as Record<string, string>).sort()).toEqual(['kysely', 'pg'])
     expect(packageJson['peerDependencies']).toBeUndefined()
   })
 })
@@ -154,6 +156,8 @@ describe('the built package', () => {
         { cwd: root, encoding: 'utf8' }
       ).trim()
 
+    expect(run('@thedoctorweb_agency/qpanel-common/db/createDatabase')).toBe(PUBLIC_API['./db/createDatabase']?.join())
+    expect(run('@thedoctorweb_agency/qpanel-common/db/schema')).toBe(PUBLIC_API['./db/schema']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/encryption/secretCipher')).toBe(
       PUBLIC_API['./encryption/secretCipher']?.join()
     )
