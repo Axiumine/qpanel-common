@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -7,11 +8,14 @@ import { describe, expect, it } from 'vitest'
 // Repo root, resolved relative to this test file (not process.cwd()).
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
+type Roles = typeof import('../../src/catalogues/roles.mts')
 type Factory = typeof import('../../src/db/createDatabase.mts')
 type Schema = typeof import('../../src/db/schema.mts')
 type Cipher = typeof import('../../src/encryption/secretCipher.mts')
 type Ring = typeof import('../../src/encryption/masterKeyRing.mts')
 
+const loadRoles = async (): Promise<Roles> =>
+  (await import(pathToFileURL(join(root, 'dist/catalogues/roles.mjs')).href)) as Roles
 const loadFactory = async (): Promise<Factory> =>
   (await import(pathToFileURL(join(root, 'dist/db/createDatabase.mjs')).href)) as Factory
 const loadSchema = async (): Promise<Schema> => (await import(pathToFileURL(join(root, 'dist/db/schema.mjs')).href)) as Schema
@@ -65,5 +69,21 @@ describe('dist smoke: db', () => {
     expect(pool.options.max).toBe(2)
     await pool.end()
     expect(() => createPool({ connectionString: 'mysql://u@localhost/d' })).toThrow(DatabaseConfigError)
+  })
+})
+
+describe('dist smoke: catalogues', () => {
+  it('checks roles through the built module', async () => {
+    const { checkRoles } = await loadRoles()
+
+    expect(checkRoles('mongodb', ['readWrite@shop', 'custom'])).toEqual({ known: ['readWrite@shop'], unknown: ['custom'] })
+    expect(checkRoles('postgres', ['LOGIN', 'app_owner'])).toEqual({ known: ['LOGIN'], unknown: ['app_owner'] })
+  })
+
+  it('loads nothing from outside the package: the built catalogue has only relative imports', () => {
+    const compiled = readFileSync(join(root, 'dist/catalogues/roles.mjs'), 'utf8')
+
+    expect(compiled).not.toMatch(/^\s*(import|export)\b[^\n]*\bfrom\s*['"][^./]/m)
+    expect(compiled).not.toMatch(/\bimport\s*\(|\brequire\s*\(/)
   })
 })

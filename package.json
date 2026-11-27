@@ -42,6 +42,10 @@
     "dist"
   ],
   "exports": {
+    "./catalogues/roles": {
+      "types": "./dist/catalogues/roles.d.mts",
+      "import": "./dist/catalogues/roles.mjs"
+    },
     "./db/createDatabase": {
       "types": "./dist/db/createDatabase.d.mts",
       "import": "./dist/db/createDatabase.mjs"

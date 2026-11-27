@@ -25,6 +25,20 @@ const entries = Object.entries(packageJson.exports)
  * renaming one is a breaking change: both have to be a decision made in this table, not a side effect of an edit.
  */
 const PUBLIC_API: Record<string, string[]> = {
+  './catalogues/roles': [
+    'MONGODB_ADMIN_ROLES',
+    'MONGODB_DATABASE_ROLES',
+    'MONGODB_ROLES',
+    'MYSQL_PRIVILEGES',
+    'POSTGRES_ATTRIBUTES',
+    'POSTGRES_MEMBERSHIPS',
+    'POSTGRES_ROLES',
+    'REDIS_ACL_EXAMPLES',
+    'ROLE_CATALOGUES',
+    'checkRoles',
+    'isRedisAclRule',
+    'parseMongoRole'
+  ],
   './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
   './db/schema': ['DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS'],
   './encryption/masterKeyRing': [
@@ -156,6 +170,7 @@ describe('the built package', () => {
         { cwd: root, encoding: 'utf8' }
       ).trim()
 
+    expect(run('@thedoctorweb_agency/qpanel-common/catalogues/roles')).toBe(PUBLIC_API['./catalogues/roles']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/db/createDatabase')).toBe(PUBLIC_API['./db/createDatabase']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/db/schema')).toBe(PUBLIC_API['./db/schema']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/encryption/secretCipher')).toBe(

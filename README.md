@@ -6,8 +6,8 @@ qPanel shared library: DB types, encryption, session helpers, connection builder
 has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`.
 Nothing here listens on a port, reads an environment variable or logs.
 
-> **Status (0.1.0, unreleased):** the envelope encryption of the `secret` table and the Kysely database types and factory.
-> Session and rate-limit helpers, role catalogues and connection-string builders land here as the phases that need them arrive.
+> **Status (0.1.0, unreleased):** the envelope encryption of the `secret` table, the Kysely database types and factory, and the
+> role catalogues. Session and rate-limit helpers and connection-string builders land here as the phases that need them arrive.
 
 ## Modules
 
@@ -15,6 +15,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 
 | Import | What |
 |---|---|
+| `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
 | `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the three enums as constants and types, the schema name |
 | `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
@@ -48,6 +49,23 @@ await db.destroy() // ends the pool
 - Services connect as `qpanel_<env>_app` (`DATABASE_URL`), never as the migrator.
 - A unit test that must not reach a database builds `createDatabaseFromDialect(dialect)` over Kysely's `DummyDriver` and
   asserts `query.compile().sql`.
+
+## Role catalogues
+
+```ts
+import { checkRoles } from '@thedoctorweb_agency/qpanel-common/catalogues/roles'
+
+checkRoles('mongodb', ['readWrite@shop', 'myCustomRole']) // { known: ['readWrite@shop'], unknown: ['myCustomRole'] }
+```
+
+- A catalogue is advice: a free entry is allowed, and the form shows a warning for each `unknown`. Entries match as written, case
+  included.
+- MongoDB entries are `role` or `role@db`; the role part is checked against the catalogue, the database part only for shape
+  (`parseMongoRole`: no second `@`, none of `/ \ . " $ * < > : | ?`, no space). PostgreSQL entries are attributes (`LOGIN`) or
+  predefined roles (`pg_monitor`), MySQL entries are privileges (`ALL PRIVILEGES`). Redis is one ACL rule string: anything that is
+  a single non-blank line is `known` (`isRedisAclRule`).
+- The module, like the connection builders, runs in the browser (ADR-010): no `node:` import and no Node global, enforced by ESLint
+  and `test/browserSafe.test.mts`.
 
 ## Encryption (ADR-007)
 

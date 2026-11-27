@@ -12,7 +12,7 @@ traps of this repo. The reference project is the blueprint's `BEs/marketplace-co
 | why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
 | what changed in each release | [`CHANGELOG.md`](./CHANGELOG.md) |
 
-Contents: `src/encryption/` (the master key ring and the secret cipher) and `src/db/` (the `Database` type and the Kysely factory).
+Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory) and `src/catalogues/` (role catalogues).
 
 ## Hard rules
 
@@ -35,6 +35,10 @@ is a change here in the same piece of work. A `date` column is typed `string` on
 (a type parser that keeps `date` as text): never type it `Date` and never build a pool for the `Database` type without it.
 `createDatabase` and `createPool` never put the connection string (it holds the password) in an error: the message is fixed and
 the cause is not chained.
+
+⚠️ **`src/catalogues/` and `src/connection/` are browser-safe (ADR-010).** They ship to the SPA: no `node:` import, no Node builtin, no
+package, no Node global (`Buffer`, `process`). ESLint (`eslint.config.js`) and `test/browserSafe.test.mts` (which also follows the
+imports, type-only ones excepted) fail on it. Do not widen either lock; write the function without Node.
 
 ⚠️ **No data in errors, logs or messages.** Not the plaintext, not a key, not an id, not a parser's excerpt (`JSON.parse` quotes
 the text around a failure, and for the master key file that text is a key: the message is fixed and the cause is not chained).
