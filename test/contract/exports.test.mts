@@ -206,9 +206,9 @@ describe('package.json exports map', () => {
     expect([...INTERNAL_MODULES].filter((module) => !compiled.includes(module) || exported.has(module))).toEqual([])
   })
 
-  it('ships dist/ and nothing else, privately, with the pinned registry', () => {
+  it('ships dist/ and the changelog and nothing else, privately, with the pinned registry', () => {
     expect(packageJson.name).toBe('@thedoctorweb_agency/qpanel-common')
-    expect(packageJson.files).toEqual(['dist'])
+    expect(packageJson.files).toEqual(['dist', 'CHANGELOG.md'])
     expect(packageJson.license).toBe('AGPL-3.0-or-later')
     expect(packageJson.publishConfig).toEqual({ access: 'restricted', registry: 'https://registry.npmjs.org/' })
     expect(packageJson.engines.node).toBe('^26.13.1')

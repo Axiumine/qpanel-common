@@ -4,11 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-What "notable" means for a published library: an entry earns a place here if it changes what a consumer sees: an `exports` entry, an exported symbol, a runtime behaviour. Repo plumbing that never reaches the tarball (`files` is `["dist"]`) is recorded under the release it landed in, marked as shipping no change to `dist/`.
+What "notable" means for a published library: an entry earns a place here if it changes what a consumer sees: an `exports` entry, an exported symbol, a runtime behaviour. Repo plumbing that never reaches the tarball (`files` is `["dist", "CHANGELOG.md"]`; npm adds `package.json`, `README.md` and `LICENSE` on its own) is recorded under the release it landed in, marked as shipping no change to `dist/`.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-11-27
 
-The first version of the package. Not published yet: the release steps (changelog, tag, `yarn upload`, the owner's 2FA approval) are the owner's.
+The first version of the package. It is released as the tag `v0.1.0`; the owner publishes it with `yarn upload` and approves it with 2FA.
 
 ### Added
 
@@ -27,5 +27,6 @@ The first version of the package. Not published yet: the release steps (changelo
 
 - **License: `AGPL-3.0-or-later`** (ADR-018, the same as `@axiumine/koa-utils`). `package.json` `license` says it and the full text of the AGPL-3.0 is in `LICENSE`, which npm puts in the tarball. The package stays private (`"access": "restricted"`). The Qodana license rule keys on the new license.
 
+- **`CHANGELOG.md` is in the tarball**: `files` is `["dist", "CHANGELOG.md"]`, so a consumer reads what changed between versions from `node_modules` (npm puts `package.json`, `README.md` and `LICENSE` there on its own, and not the changelog). The tarball holds `dist/`, those four files and nothing else.
 - Repo plumbing, **ships no change to `dist/`**: the repo is now a real TypeScript package (it was a placeholder README). `package.json` (`type: module`, `.mts` sources built to `dist/` as `.mjs` + `.d.mts`, per-module `exports`, `engines.node` `^26.13.1`, Yarn 4.18.1, `"license": "AGPL-3.0-or-later"`, see the License entry above), `.yarnrc.yml` (three settings), strict `tsconfig`, ESLint 10 flat config, Prettier, Vitest 5 with 100% coverage on four metrics and `scripts/coverage-audit.mjs`, Stryker 10 with a break threshold of 100, the contract suite (`yarn test:contract`), vendored Semgrep rules plus qPanel's own, and the Qodana configuration. Every gate the existing `.githooks/` and `.github/workflows/gates.yml` run is now armed.
 - Repo plumbing, **ships no change to `dist/`**: `redis` 6 as a **dev dependency** (the integration tests), `test/integration/` (the session helpers against a real 3-master Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`; included in the coverage and mutation configs), `test/support/` (the Redis test helpers and a logging in-memory store), and a throwaway three-master Redis 8.10.3 cluster in `.github/workflows/gates.yml` (the digest pinned in `qpanel-db-setup`).

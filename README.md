@@ -6,7 +6,7 @@ qPanel shared library: DB types, encryption, session helpers, connection builder
 has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`, and the
 session helpers take their Redis client as an argument. Nothing here listens on a port, reads an environment variable or logs.
 
-> **Status (0.1.0, unreleased):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
+> **Status (0.1.0):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
 > catalogues, the connection-string and create-script builders, and the Redis-backed session, token and rate-limit helpers.
 
 ## Modules
