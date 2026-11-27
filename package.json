@@ -1,0 +1,76 @@
+{
+  "name": "@thedoctorweb_agency/qpanel-common",
+  "version": "0.1.0",
+  "description": "qPanel shared library: DB types, encryption, session helpers, connection builders",
+  "homepage": "https://github.com/Axiumine/qpanel-common#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Axiumine/qpanel-common.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Axiumine/qpanel-common/issues"
+  },
+  "license": "UNLICENSED",
+  "publishConfig": {
+    "access": "restricted",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "prepack": "yarn run build",
+    "postinstall": "[ ! -d .githooks ] || yarn run hooks:install",
+    "hooks:install": "git rev-parse --git-dir > /dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint --fix . && prettier --write .",
+    "lint:check": "eslint . && prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:cov": "vitest run --coverage && node scripts/coverage-audit.mjs",
+    "test:contract": "yarn build && vitest run -c vitest.contract.config.mts",
+    "test:mutation": "stryker run",
+    "upload": "npm stage publish --registry=https://registry.npmjs.org/",
+    "semgrep": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --config semgrep/ $(find src -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
+    "semgrep:ci": "semgrep scan --metrics=off --disable-version-check --scan-unknown-extensions --error --sarif --output semgrep.sarif --config semgrep/ $(find src -type f \\( -name '*.mts' -o -name '*.cts' -o -name '*.ts' -o -name '*.mjs' -o -name '*.cjs' -o -name '*.js' \\))",
+    "qodana": "./qodana.sh"
+  },
+  "engines": {
+    "node": "^26.13.1"
+  },
+  "packageManager": "yarn@4.18.1+sha512.b2e1e7524f654f2749d32b4ebcb4622473cb5bcbc485df2007e12a154e50162a4d795526768bc5f5b8f81717bfd79deb2472813d86fb5ae2eb551fa9c872b08f",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./encryption/masterKeyRing": {
+      "types": "./dist/encryption/masterKeyRing.d.mts",
+      "import": "./dist/encryption/masterKeyRing.mjs"
+    },
+    "./encryption/secretCipher": {
+      "types": "./dist/encryption/secretCipher.d.mts",
+      "import": "./dist/encryption/secretCipher.mjs"
+    }
+  },
+  "devDependencies": {
+    "@axiumine/eslint-config-be": "^2.0.1",
+    "@eslint/eslintrc": "^3.3.5",
+    "@eslint/js": "^10.0.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "^26.1.1",
+    "@typescript-eslint/eslint-plugin": "^8.36.0",
+    "@typescript-eslint/parser": "^8.36.0",
+    "@vitest/coverage-v8": "^5.1.0",
+    "eslint": "^10.8.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-import-resolver-typescript": "^4.4.4",
+    "eslint-plugin-n": "^18.2.2",
+    "eslint-plugin-promise": "^7.2.1",
+    "eslint-plugin-simple-import-sort": "^14.0.0",
+    "prettier": "^3.9.6",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  }
+}

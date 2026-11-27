@@ -1,0 +1,69 @@
+#-------------------------------------------------------------------------------#
+#               Qodana analysis is configured by qodana.yaml file               #
+#             https://www.jetbrains.com/help/qodana/qodana-yaml.html            #
+#-------------------------------------------------------------------------------#
+version: '1.0'
+
+# Full Ultimate inspection set: code quality + SAST / taint dataflow.
+# Ultimate & Ultimate Plus features unlock via QODANA_TOKEN (see env.example, run via ./qodana.sh).
+profile:
+  name: qodana.recommended
+
+# Qodana for JS/TS: Ultimate-tier linter (no community JS variant exists).
+# Docker images go under `image:`; `linter:` is for the linter *name* and makes the CLI warn "has image value, please
+# use --image param". The pre-commit and pre-push hooks read this line to know which image to require locally, so the
+# version is bumped here and nowhere else. Check https://hub.docker.com/r/jetbrains/qodana-js/tags before bumping.
+image: jetbrains/qodana-js:2026.2
+
+# ── SCA: third-party license audit (Ultimate Plus) ────────────────────────────
+# Scans npm/Yarn deps and surfaces license conflicts as problems.
+raiseLicenseProblems: true
+
+# `keys` is THIS project's license, `allowed` the dependency licenses accepted against it.
+#
+# ⚠️ This package is `"license": "UNLICENSED"` (the license is an open question, and no LICENSE file exists), which
+# Qodana maps to PROPRIETARY-LICENSE. `keys` must carry the key Qodana derives from `package.json`, and a `keys` entry
+# that matches no project does not fail: the rule silently does nothing and the audit looks green while checking
+# nothing at all. If the license is ever decided, change `package.json` and this key in the same commit.
+#
+# Everything the toolchain ships under is permissive (MIT, ISC, BSD, Apache-2.0); the entries below are the licenses
+# that are not, and that this package has decided to accept as build-time dependencies.
+licenseRules:
+  - keys: ['PROPRIETARY-LICENSE']
+    allowed: ['PROPRIETARY-LICENSE', 'MPL-2.0', 'CC0-1.0', 'LGPL-3.0-or-later', 'LGPL-3.0-only']
+
+# Vulnerable-dependency check (SCA) and taint/SAST run automatically as part of the recommended profile on the Ultimate
+# linter: no extra key required.
+
+# ── Quality gate: 100% test coverage required on every metric ────────────────
+# If coverage is below 100%, the fix is to add tests or delete dead code until it returns to 100%, never to lower
+# these numbers. See CLAUDE.md.
+#
+# severityThresholds is what makes the *inspection* results binding. Without it the scan prints "Found N new
+# problems" and still exits 0, so only the coverage condition could ever fail a run, and vitest already enforces
+# that. critical/high only: moderate stays advisory.
+failureConditions:
+  severityThresholds:
+    critical: 0
+    high: 0
+  testCoverageThresholds:
+    total: 100 # whole project
+    fresh: 100 # new / changed code
+
+# ── Disabled inspections ──────────────────────────────────────────────────────
+# semgrep/vendor holds third-party semgrep rulesets, refreshed by its own refresh.sh: not our code. secrets.yml is a
+# catalogue of credential-detection *patterns*, so it is full of example passwords and API keys by design, and
+# HardcodedPasswords reads those literals as real secrets. Scoped to the path, NOT disabled globally: a genuine
+# hardcoded secret anywhere in src/ must still fail the build. Do not widen this to the whole semgrep/ dir either:
+# custom.yml is ours and stays inspected.
+#
+# ES6PreferShortImport, scoped to test/: the tests import the sources by relative path, with the `.mts` extension
+# `tsconfig.test.json` allows. That is deliberate and universal across test/, so it is not a problem with an import.
+# Scoped to the path, not disabled globally: src/ keeps the inspection.
+exclude:
+  - name: HardcodedPasswords
+    paths:
+      - semgrep/vendor
+  - name: ES6PreferShortImport
+    paths:
+      - test

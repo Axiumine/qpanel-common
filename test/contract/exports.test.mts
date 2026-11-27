@@ -1,0 +1,166 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import { describe, expect, it } from 'vitest'
+
+// Repo root, resolved relative to this test file (not process.cwd()).
+const root = fileURLToPath(new URL('../../', import.meta.url))
+
+const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+  name: string
+  version: string
+  license: string
+  files: string[]
+  engines: { node: string }
+  publishConfig: Record<string, string>
+  exports: Record<string, { types?: string; import?: string }>
+} & Record<string, unknown>
+
+const entries = Object.entries(packageJson.exports)
+
+/**
+ * The public API of each module, name by name. Adding an export is a feature (a minor release) and removing or
+ * renaming one is a breaking change: both have to be a decision made in this table, not a side effect of an edit.
+ */
+const PUBLIC_API: Record<string, string[]> = {
+  './encryption/masterKeyRing': [
+    'MASTER_KEY_LENGTH',
+    'MasterKeyError',
+    'addMasterKeyVersion',
+    'parseMasterKeyRing',
+    'readMasterKeyRing',
+    'serializeMasterKeyRing'
+  ],
+  './encryption/secretCipher': [
+    'MAX_SECRET_PLAINTEXT_BYTES',
+    'SECRET_PURPOSES',
+    'SecretDecryptionError',
+    'SecretInputError',
+    'decryptSecret',
+    'encryptSecret',
+    'rewrapSecret'
+  ]
+}
+
+/**
+ * The compiled files that are deliberately absent from the exports map: modules only other modules of this package
+ * import. Everything else under dist/ is consumer-facing by default, so a new file without an entry fails here instead
+ * of throwing `ERR_PACKAGE_PATH_NOT_EXPORTED` at the consumer's import.
+ *
+ * ⚠️ Checked in both directions: an entry naming a file that no longer exists is a finding, and so is an entry naming
+ * a file somebody has since exported.
+ */
+const INTERNAL_MODULES = new Set<string>([])
+
+function walkMjsFiles(directory: string): string[] {
+  const found: string[] = []
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name)
+
+    if (entry.isDirectory()) {
+      found.push(...walkMjsFiles(full))
+    } else if (entry.name.endsWith('.mjs')) {
+      found.push(full)
+    }
+  }
+
+  return found
+}
+
+describe('package.json exports map', () => {
+  it('has an entry for each public module and no root entry', () => {
+    expect(Object.keys(packageJson.exports).sort()).toEqual(Object.keys(PUBLIC_API).sort())
+    expect(packageJson.exports['.']).toBeUndefined()
+  })
+
+  it('has no root main, module, types or browser field to fall back on', () => {
+    for (const field of ['main', 'module', 'types', 'typings', 'browser']) {
+      expect(packageJson[field], field).toBeUndefined()
+    }
+  })
+
+  it('points every entry at built files that exist, with the extensions the NodeNext build emits', () => {
+    for (const [key, target] of entries) {
+      expect(target.import, key).toBe(`./dist/${key.slice(2)}.mjs`)
+      expect(target.types, key).toBe(`./dist/${key.slice(2)}.d.mts`)
+      expect(existsSync(join(root, target.import as string)), `${key} import target`).toBe(true)
+      expect(existsSync(join(root, target.types as string)), `${key} types target`).toBe(true)
+    }
+  })
+
+  it('lists "types" before "import", the order TypeScript reads conditions in', () => {
+    for (const [key, target] of entries) {
+      expect(Object.keys(target), key).toEqual(['types', 'import'])
+    }
+  })
+
+  it('has a source file behind every entry', () => {
+    for (const [key] of entries) {
+      expect(existsSync(join(root, 'src', `${key.slice(2)}.mts`)), key).toBe(true)
+    }
+  })
+
+  it('exports every compiled module except the internal ones, and every internal one exists', () => {
+    const compiled = walkMjsFiles(join(root, 'dist')).map(
+      (file) => `./${relative(join(root, 'dist'), file).slice(0, -'.mjs'.length)}`
+    )
+    const exported = new Set(Object.keys(packageJson.exports))
+
+    expect(compiled.filter((module) => !exported.has(module) && !INTERNAL_MODULES.has(module))).toEqual([])
+    expect([...INTERNAL_MODULES].filter((module) => !compiled.includes(module) || exported.has(module))).toEqual([])
+  })
+
+  it('ships dist/ and nothing else, privately, with the pinned registry', () => {
+    expect(packageJson.name).toBe('@thedoctorweb_agency/qpanel-common')
+    expect(packageJson.files).toEqual(['dist'])
+    expect(packageJson.license).toBe('UNLICENSED')
+    expect(packageJson.publishConfig).toEqual({ access: 'restricted', registry: 'https://registry.npmjs.org/' })
+    expect(packageJson.engines.node).toBe('^26.13.1')
+    expect(packageJson['type']).toBe('module')
+  })
+
+  it('declares no runtime dependency: the library is built on node:crypto and node:fs alone', () => {
+    expect(packageJson['dependencies']).toBeUndefined()
+    expect(packageJson['peerDependencies']).toBeUndefined()
+  })
+})
+
+describe('the built package', () => {
+  it.each(entries.map(([key]) => [key]))('%s exports exactly its documented public API', async (key) => {
+    const target = packageJson.exports[key]?.import as string
+    const mod = (await import(pathToFileURL(join(root, target)).href)) as Record<string, unknown>
+
+    expect(Object.keys(mod).sort()).toEqual(PUBLIC_API[key])
+  })
+
+  it.each(entries.map(([key]) => [key]))('%s ships a declaration file that declares exports', (key) => {
+    const declaration = readFileSync(join(root, packageJson.exports[key]?.types as string), 'utf8')
+
+    expect(declaration).toMatch(/\bexport\b/)
+  })
+
+  it('resolves through the exports map the way a consumer imports it, and refuses a deep path outside it', () => {
+    const run = (specifier: string): string =>
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import(${JSON.stringify(specifier)}).then((m) => console.log(Object.keys(m).sort().join()), (e) => console.log(e.code))`
+        ],
+        { cwd: root, encoding: 'utf8' }
+      ).trim()
+
+    expect(run('@thedoctorweb_agency/qpanel-common/encryption/secretCipher')).toBe(
+      PUBLIC_API['./encryption/secretCipher']?.join()
+    )
+    expect(run('@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing')).toBe(
+      PUBLIC_API['./encryption/masterKeyRing']?.join()
+    )
+    expect(run('@thedoctorweb_agency/qpanel-common/dist/encryption/secretCipher.mjs')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED')
+    expect(run('@thedoctorweb_agency/qpanel-common')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED')
+  })
+})

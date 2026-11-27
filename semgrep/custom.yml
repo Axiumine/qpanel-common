@@ -1,0 +1,89 @@
+# Project-specific Semgrep rules for qpanel-common.
+#
+# The vendored registry packs (vendor/typescript.yml, vendor/secrets.yml) are loaded next to this file by the
+# `semgrep` / `semgrep:ci` yarn scripts (`--config semgrep/`). This file holds only what is specific to a library
+# that encrypts the agency's credentials: where a secret may go, which cipher may be used, where randomness may come
+# from. The scan covers src/ only, so a finding here is a finding in shipped code.
+rules:
+  # A library has no business writing to a console: the services that import it own logging, and they decide what
+  # reaches a log. Nothing in src/ calls one today, so the rule costs nothing and stops the first call.
+  - id: qpanel-no-console-in-library
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      This package never logs. A console call in a library that handles plaintext secrets and master keys is one careless argument away from putting them in a log file. Return or throw instead, and let the service decide.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: console.$METHOD(...)
+
+  # Plaintext, keys and the like in an error message or constructor argument end up in logs, Sentry and GraphQL
+  # errors. Errors here carry fixed messages only (ADR-007, docs/security.md).
+  - id: qpanel-no-secret-in-error
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Do not put a secret, a key or a ciphertext in an error. Errors thrown by this package carry fixed messages: what is in them reaches logs, Sentry and GraphQL responses.
+    metadata:
+      category: security
+      confidence: MEDIUM
+      references:
+        - docs/security.md
+    patterns:
+      - pattern-either:
+          - pattern: new $ERROR(..., $ARG, ...)
+          - pattern: new $ERROR(`...${$ARG}...`)
+      - metavariable-regex:
+          metavariable: $ERROR
+          regex: ^(Error|TypeError|RangeError|MasterKeyError|SecretInputError|SecretDecryptionError)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i)^(plaintext|password|passphrase|secret|masterKey|kek|dek|dataKey|key|keys|ring|ciphertext|authTag|wrappedDek|iv|bytes|text|raw|content)$
+
+  # The one cipher the stored format uses. A different algorithm or key size in this package is a format change, which
+  # is a migration and an ADR, not an edit.
+  - id: qpanel-aes-256-gcm-only
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Only aes-256-gcm is allowed. Any other algorithm, mode or key size changes the stored format of every secret.
+    metadata:
+      category: security
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: createCipheriv("$ALGORITHM", ...)
+          - pattern: createDecipheriv("$ALGORITHM", ...)
+          - pattern: $CRYPTO.createCipheriv("$ALGORITHM", ...)
+          - pattern: $CRYPTO.createDecipheriv("$ALGORITHM", ...)
+      - metavariable-regex:
+          metavariable: $ALGORITHM
+          regex: ^(?!aes-256-gcm$)
+
+  # `createCipher` and `createDecipher` derive the key from a password with a fixed salt and no IV. They are gone from
+  # current Node; the rule keeps them out of a copy-paste from an old answer.
+  - id: qpanel-no-createcipher
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      createCipher and createDecipher take no IV and derive the key from a password. Use createCipheriv with a fresh random IV.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern-either:
+      - pattern: createCipher(...)
+      - pattern: createDecipher(...)
+      - pattern: $CRYPTO.createCipher(...)
+      - pattern: $CRYPTO.createDecipher(...)
+
+  # Keys, IVs and tokens come from node:crypto. ESLint bans Math.random too; this is the second lock, for a scan that
+  # runs where ESLint does not.
+  - id: qpanel-no-math-random
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Math.random is not a source of secrets. Keys, IVs and tokens come from node:crypto (randomBytes, randomUUID).
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: Math.random()

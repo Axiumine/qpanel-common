@@ -1,0 +1,71 @@
+# qpanel-common
+
+`@thedoctorweb_agency/qpanel-common`: qPanel's shared library, a **private** npm package. Building blocks only; nothing here
+listens on a port, reads an environment variable or logs.
+
+**Read the parent first**: `../../CLAUDE.md` (workspace rules: stack, git flow, secrets, registry, CI). This file holds only the
+traps of this repo. The reference project is the blueprint's `BEs/marketplace-common`; when this file is silent, do what it does.
+
+| Need | File |
+|---|---|
+| import paths, the encryption API, the master key file, commands | [`README.md`](./README.md) |
+| why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
+| what changed in each release | [`CHANGELOG.md`](./CHANGELOG.md) |
+
+Contents: `src/encryption/` (the master key ring and the secret cipher). Nothing else yet.
+
+## Hard rules
+
+⚠️ **A published release is the only way an edit here reaches a consumer.** Bump, changelog, merge, tag, `yarn upload`, owner
+approves with 2FA, move each consumer's range. Never `yarn link`, `file:`, `portal:`, `cp` or `rsync` a build into a consumer.
+`yarn upload` pins the public registry, and the package is private (`"access": "restricted"`): a bare `npm publish` can go to a
+mirror. Never publish without being asked.
+
+⚠️ **Never run `yarn test:mutation` / `stryker` by hand.** `pre-push` and CI are its callers. Reproduce a survivor by applying
+the mutant to the source by hand and running `yarn test`.
+
+⚠️ **The stored format is permanent.** Every `secret` row in every database was written with the layout in
+`src/encryption/secretCipher.mts`: the AAD strings (`qpanel-secret-v1`, `value`, `dek`), the `iv ‖ ciphertext ‖ tag` wrapped data
+key, the 12-byte IVs, the 16-byte tags. Changing any byte is a data migration with an ADR, never an edit. The known-answer test in
+`test/secretCipher.test.mts` was computed outside this code with plain `node:crypto`; it must keep passing, and it is never
+regenerated from `encryptSecret`.
+
+⚠️ **No data in errors, logs or messages.** Not the plaintext, not a key, not an id, not a parser's excerpt (`JSON.parse` quotes
+the text around a failure, and for the master key file that text is a key: the message is fixed and the cause is not chained).
+`semgrep/custom.yml` and the tests check it.
+
+⚠️ **One error for every decryption failure.** `SecretDecryptionError` has one message whatever went wrong (wrong key, wrong id,
+tampered byte, wrong length, missing key version). Never say which layer failed.
+
+⚠️ **Randomness is injected, never global.** `encryptSecret`, `rewrapSecret` and `addMasterKeyVersion` take an optional `random`
+(`node:crypto`'s `randomBytes` by default). Tests pass a scripted one; no test stubs a global. `Math.random` is banned (ESLint and
+semgrep). The order of the draws (data key, value IV, wrap IV) is part of the known-answer test.
+
+⚠️ **Equivalent mutants.** A mutant no test can tell apart from the original gets a `// Stryker disable next-line <Mutator>: <why>`
+with the argument next to it, as for `authTagLength` in `open()` (Node 25+ refuses a short GCM tag with or without the option).
+Never write `ignoreStatic`, never exclude a file in `stryker.config.mjs`, never lower `thresholds.break`. Prefer to restructure the
+code so the mutant does not exist: a redundant guard is an equivalent mutant waiting to happen, and an explicit `'utf8'` argument is
+one too (Node treats an unknown encoding name as utf8).
+
+⚠️ **The `exports` map is exhaustive and has no `.` entry.** A file compiled into `dist/` but missing from `exports` is not
+importable by consumers; `yarn test:contract` fails on it, and on any change to the public API of a module (the table in
+`test/contract/exports.test.mts`). A module that is internal goes in that file's `INTERNAL_MODULES`.
+
+⚠️ **`.mts` sources import each other with `.mjs` specifiers** (NodeNext), and the tests import the sources with `.mts`.
+`tsconfig.json` compiles `src/` only; `yarn typecheck` (`tsconfig.test.json`) is the one that reads `test/` and the vitest configs.
+
+⚠️ **The master key file is read with `lstat`, then `O_NOFOLLOW`.** A symlink, a non-regular file or any group/other permission bit is
+refused. Tests make their files under `os.tmpdir()` and remove them; none uses a real key.
+
+⚠️ **`semgrep` is native here, not the blueprint's Docker image**, and the trivy gate needs a writable cache: if
+`~/.cache/trivy/db` is owned by root, run it with `TRIVY_CACHE_DIR` pointing elsewhere.
+
+⚠️ **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
+`SKIP_QODANA=1` skips that gate only, and says so. Never read or print `.env`.
+
+## Version control
+
+Parent rules apply: never commit on `main`, branch `git switch -c <type>/<slug>`, commit with `<type>(<scope>): <subject>` (AI commits
+start with 🤖, no `Co-Authored-By` trailer), merge `--ff-only`, push `main` over HTTPS with `gh` as the credential helper, delete the
+branch. Two spaces, no semicolons, single quotes, `printWidth` 129, `trailingComma` none; shell scripts and hooks stay tab-indented.
+Everything is English. Node `^26.13.1`, Yarn 4.18.1.
