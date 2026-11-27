@@ -10,6 +10,7 @@ import {
   logoutSession,
   REVOKE_INDEX_REREAD_ATTEMPTS,
   revokeAllSessions,
+  revokeOtherSessions,
   revokeSessionFamily
 } from '../src/session/revoke.mts'
 import { fakeEnv, FakeRedis } from './support/fakeRedis.mts'
@@ -157,6 +158,190 @@ describe('revokeAllSessions', () => {
     expect(count).toBe(3)
     expect(fake.commands.filter((command) => command === 'hKeys')).toHaveLength(4)
     expect(Object.keys(fake.hash(index) ?? {})).toEqual([late[2]])
+  })
+})
+
+describe('revokeOtherSessions', () => {
+  const index = keys.sessionIndex('7')
+
+  /** One live refresh session of account 7 in the login `familyId`, with its access half, filed in the index. */
+  function seedSession(
+    fake: FakeRedis,
+    name: string,
+    familyId: string | undefined
+  ): { field: string; refreshKey: string; accessKey: string } {
+    const refreshKey = keys.session(`refresh:${name}`)
+    const accessKey = keys.session(`access:${name}`)
+    const field = sha(`refresh:${name}`)
+
+    fake.seedHash(refreshKey, { adminId: '7', accessKey, ...(familyId === undefined ? {} : { familyId }) })
+    fake.seedHash(accessKey, { adminId: '7' })
+    fake.addField(index, field, '1')
+
+    return { field, refreshKey, accessKey }
+  }
+
+  it('does nothing for an account with no sessions', async () => {
+    const fake = new FakeRedis()
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-a')).toBe(0)
+    expect(fake.calls).toEqual([['hKeys', index]])
+  })
+
+  it('spares the kept family untouched, ends every other login, and keeps the index with only the live field', async () => {
+    const fake = new FakeRedis()
+    const a = seedSession(fake, 'a', 'fam-a')
+    const b = seedSession(fake, 'b', 'fam-b')
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-a')).toBe(1)
+    expect(fake.calls).toEqual([
+      ['hKeys', index],
+      ['hGet', a.refreshKey, 'familyId'],
+      ['hGet', b.refreshKey, 'familyId'],
+      ['hGet', b.refreshKey, 'accessKey'],
+      ['del', b.accessKey],
+      ['del', b.refreshKey],
+      ['hKeys', index],
+      ['hDel', index, b.field]
+    ])
+    expect(fake.hash(a.refreshKey)).toBeDefined()
+    expect(fake.hash(a.accessKey)).toBeDefined()
+    expect(fake.hash(b.refreshKey)).toBeUndefined()
+    expect(fake.hash(b.accessKey)).toBeUndefined()
+    expect(Object.keys(fake.hash(index) ?? {})).toEqual([a.field])
+  })
+
+  it('revokes a field whose refresh hash is gone or names no family, and still spares the kept one', async () => {
+    const fake = new FakeRedis()
+    const a = seedSession(fake, 'a', 'fam-a')
+    const noFamily = seedSession(fake, 'legacy', undefined)
+    const gone = sha('refresh:gone')
+
+    fake.addField(index, gone, '1')
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-a')).toBe(2)
+    expect(fake.hash(noFamily.refreshKey)).toBeUndefined()
+    expect(fake.hash(noFamily.accessKey)).toBeUndefined()
+    expect(fake.hash(a.refreshKey)).toBeDefined()
+    expect(Object.keys(fake.hash(index) ?? {})).toEqual([a.field])
+  })
+
+  it('revokes everything, and removes the index key last, when no session is in the family to keep', async () => {
+    const fake = new FakeRedis()
+    const a = seedSession(fake, 'a', 'fam-a')
+    const b = seedSession(fake, 'b', 'fam-b')
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-other')).toBe(2)
+    expect(fake.calls).toEqual([
+      ['hKeys', index],
+      ['hGet', a.refreshKey, 'familyId'],
+      ['hGet', b.refreshKey, 'familyId'],
+      ['hGet', a.refreshKey, 'accessKey'],
+      ['hGet', b.refreshKey, 'accessKey'],
+      ['del', a.accessKey],
+      ['del', b.accessKey],
+      ['del', a.refreshKey],
+      ['del', b.refreshKey],
+      ['hKeys', index],
+      ['del', index]
+    ])
+    expect(fake.keys()).toEqual([])
+  })
+
+  it('keeps the index when the kept family is all that is left, and does not go round again for it', async () => {
+    const fake = new FakeRedis()
+    const a = seedSession(fake, 'a', 'fam-a')
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-a')).toBe(0)
+    expect(fake.calls).toEqual([
+      ['hKeys', index],
+      ['hGet', a.refreshKey, 'familyId'],
+      ['hKeys', index]
+    ])
+    expect(Object.keys(fake.hash(index) ?? {})).toEqual([a.field])
+  })
+
+  it('goes round again for a login that landed during the revocation, and still keeps the index and the kept family', async () => {
+    const fake = new FakeRedis()
+    const a = seedSession(fake, 'a', 'fam-a')
+    const b = seedSession(fake, 'b', 'fam-b')
+
+    let late: ReturnType<typeof seedSession> | undefined
+
+    fake.beforeCall('hKeys', 2, () => {
+      late = seedSession(fake, 'late', 'fam-late')
+    })
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-a')).toBe(2)
+    expect(late).toBeDefined()
+    expect(fake.calls).toEqual([
+      ['hKeys', index],
+      ['hGet', a.refreshKey, 'familyId'],
+      ['hGet', b.refreshKey, 'familyId'],
+      ['hGet', b.refreshKey, 'accessKey'],
+      ['del', b.accessKey],
+      ['del', b.refreshKey],
+      ['hKeys', index],
+      ['hDel', index, b.field],
+      ['hGet', late?.refreshKey, 'familyId'],
+      ['hGet', late?.refreshKey, 'accessKey'],
+      ['del', late?.accessKey],
+      ['del', late?.refreshKey],
+      ['hKeys', index],
+      ['hDel', index, late?.field]
+    ])
+    expect(Object.keys(fake.hash(index) ?? {})).toEqual([a.field])
+  })
+
+  it('recognises the successor a kept session files under its family while the revocation runs, and spares it too', async () => {
+    const fake = new FakeRedis()
+
+    seedSession(fake, 'a', 'fam-a')
+    seedSession(fake, 'b', 'fam-b')
+
+    let successor: ReturnType<typeof seedSession> | undefined
+
+    fake.beforeCall('hKeys', 2, () => {
+      successor = seedSession(fake, 'a2', 'fam-a')
+    })
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-a')).toBe(1)
+    expect(fake.hash(successor?.refreshKey ?? '')).toBeDefined()
+    expect(fake.hash(successor?.accessKey ?? '')).toBeDefined()
+    expect(fake.hash(index)).toHaveProperty(successor?.field ?? '')
+    expect(fake.calls.filter(([command, key]) => command === 'del' && key === successor?.refreshKey)).toEqual([])
+    expect(fake.calls.filter(([command]) => command === 'hKeys')).toHaveLength(3)
+  })
+
+  it('gives up after a bounded number of rounds and leaves the index naming what it did not revoke', async () => {
+    const fake = new FakeRedis()
+
+    seedSession(fake, 'kept', 'fam-a')
+    seedSession(fake, 'first', 'fam-1')
+
+    const late: string[] = []
+
+    for (const nth of [2, 3, 4]) {
+      fake.beforeCall('hKeys', nth, () => {
+        late.push(seedSession(fake, `late${String(nth)}`, `fam-late${String(nth)}`).field)
+      })
+    }
+
+    expect(await revokeOtherSessions(fake, keys, '7', 'fam-a')).toBe(3)
+    expect(fake.calls.filter(([command]) => command === 'hKeys')).toHaveLength(4)
+    expect(Object.keys(fake.hash(index) ?? {})).toContain(late[2])
+    expect(Object.keys(fake.hash(index) ?? {})).toHaveLength(2)
+  })
+
+  it('is what revokeAllSessions does when nothing is kept: no family is ever read', async () => {
+    const fake = new FakeRedis()
+
+    seedSession(fake, 'a', 'fam-a')
+    seedSession(fake, 'b', 'fam-b')
+
+    expect(await revokeAllSessions(fake, keys, '7')).toBe(2)
+    expect(fake.calls.filter(([, , field]) => field === 'familyId')).toEqual([])
+    expect(fake.keys()).toEqual([])
   })
 })
 

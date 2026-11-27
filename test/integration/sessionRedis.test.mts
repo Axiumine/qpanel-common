@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { sha256Hex } from '../../src/session/digest.mts'
 import { KeygripError, RateLimitError, RefreshRaceRetryError, RefreshRefusedError } from '../../src/session/errors.mts'
 import {
   assertRedisNamespace,
@@ -21,7 +22,7 @@ import {
   readEmailChangeToken
 } from '../../src/session/oneShotTokens.mts'
 import { assertUnderRateLimit, RATE_LIMITS } from '../../src/session/rateLimit.mts'
-import { logoutAccessSession, logoutSession, revokeAllSessions } from '../../src/session/revoke.mts'
+import { logoutAccessSession, logoutSession, revokeAllSessions, revokeOtherSessions } from '../../src/session/revoke.mts'
 import { readAccessSession } from '../../src/session/sessionData.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 
@@ -154,6 +155,49 @@ describe('login, refresh, rotation, replay and logout on a cluster', () => {
     expect(await readAccessSession(cluster, keys, `access:${other.accessToken}`)).toBeDefined()
     expect(await cluster.exists(keys.session(`refresh:${other.refreshToken}`))).toBe(1)
     expect(await logoutAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toBe(false)
+  })
+
+  it("ends every other login of the account and spares the caller's, which still rotates and stays the only one indexed", async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const mine = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+    const theirs = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: true })
+    const third = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+    // what the resource service has: the caller's access token, and through it the family to keep
+    const access = await readAccessSession(cluster, keys, `access:${mine.accessToken}`)
+
+    expect(access?.familyId).toBeDefined()
+    expect(Object.keys(await cluster.hGetAll(keys.sessionIndex('7')))).toHaveLength(3)
+
+    expect(await revokeOtherSessions(cluster, keys, '7', access?.familyId ?? '')).toBe(2)
+
+    for (const other of [theirs, third]) {
+      expect(await readAccessSession(cluster, keys, `access:${other.accessToken}`)).toBeUndefined()
+      expect(await cluster.exists(keys.session(`refresh:${other.refreshToken}`))).toBe(0)
+      await expect(
+        resolveRefreshSession(cluster, keys, { refreshToken: `refresh:${other.refreshToken}`, readClaims: readFresh })
+      ).rejects.toMatchObject({ reason: 'missing' })
+    }
+
+    // the caller's login is whole: its access token reads, its refresh token resolves and rotates, and the index (kept) names only it
+    expect(await readAccessSession(cluster, keys, `access:${mine.accessToken}`)).toBeDefined()
+    expect(Object.keys(await cluster.hGetAll(keys.sessionIndex('7')))).toEqual([sha256Hex(`refresh:${mine.refreshToken}`)])
+
+    const session = await resolveRefreshSession(cluster, keys, {
+      refreshToken: `refresh:${mine.refreshToken}`,
+      readClaims: readFresh
+    })
+    const rotated = await rotateSession(cluster, keys, { session })
+
+    expect(session.familyId).toBe(access?.familyId)
+    expect(await readAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toMatchObject({ familyId: session.familyId })
+
+    // nothing is left to end for the same family, and the index is still there for the next "end everything"
+    expect(await revokeOtherSessions(cluster, keys, '7', session.familyId)).toBe(0)
+    expect(await cluster.exists(keys.sessionIndex('7'))).toBe(1)
+    expect(await revokeAllSessions(cluster, keys, '7')).toBe(1)
+    expect(await cluster.exists(keys.sessionIndex('7'))).toBe(0)
+    expect(await cluster.exists(keys.session(`refresh:${rotated.refreshToken}`))).toBe(0)
   })
 
   it('revokes every session of an account, whichever slot its keys hash to', async () => {

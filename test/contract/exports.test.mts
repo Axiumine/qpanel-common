@@ -131,6 +131,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'logoutAccessSession',
     'logoutSession',
     'revokeAllSessions',
+    'revokeOtherSessions',
     'revokeSessionFamily'
   ],
   './session/sessionData': ['indexSession', 'readAccessSession', 'readSessionHash', 'retireAccessSession', 'unindexSession']

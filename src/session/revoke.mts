@@ -28,17 +28,18 @@ export async function revokeSessionFamily(
 }
 
 /**
- * How many times `revokeAllSessions` re-reads the index and revokes what appeared while it was working. Each round is a
- * full revoke of what the last one did not know, so a login has to land inside every round to survive; unbounded would
- * keep a request spinning against an account being logged into in a loop.
+ * How many times `revokeAllSessions` and `revokeOtherSessions` re-read the index and revoke what appeared while they were
+ * working. Each round is a full revoke of what the last one did not know, so a login has to land inside every round to
+ * survive; unbounded would keep a request spinning against an account being logged into in a loop.
  */
 export const REVOKE_INDEX_REREAD_ATTEMPTS = 3
 
 /**
  * Ends every session an account holds, and answers how many the index named. An entry whose session already ended some other way
- * (a family revocation does not touch the index) still counts, until its own TTL removes it. The one routine the platform revokes through:
- * a password change, an email change and "sign out everywhere" are three callers, and three hand-written versions would be
- * three chances to get the command shape subtly wrong in a way that fails open.
+ * (a family revocation does not touch the index) still counts, until its own TTL removes it. The routine the platform revokes through:
+ * a password reset, an email change and "sign out everywhere" are callers, and hand-written versions would be chances to get the
+ * command shape subtly wrong in a way that fails open. A caller that must keep its own login (a password change made from a live
+ * session) uses `revokeOtherSessions`, which is this routine with one family spared.
  *
  * ⚠️ **The index key goes last, after every session it names**, and only when nothing new appeared: a login landing
  * between the read and the delete would otherwise lose its index field while its session stayed live, an invisible
@@ -55,8 +56,48 @@ export async function revokeAllSessions(
   keys: Keyspace,
   adminId: string
 ): Promise<number> {
+  return revokeIndexedSessions(store, keys, adminId, undefined)
+}
+
+/**
+ * Ends every session an account holds **except the login family `keepFamilyId` names**, and answers how many it ended (the
+ * kept ones are not counted). The routine behind "change my password, end my other sessions": the resource service holds the
+ * caller's access token only, reads its `familyId` (`readAccessSession`) and passes it here, so the caller stays signed in
+ * on this device and every other login of the account ends.
+ *
+ * It is `revokeAllSessions` with one difference per index field: before a session is revoked, one single-key `hGet` of its
+ * refresh hash reads `familyId`, and a field whose family is `keepFamilyId` is **skipped: neither revoked nor `hDel`ed**.
+ * Everything else, the access half first, the single-key commands, the bounded re-read for logins that landed meanwhile, is
+ * shared with `revokeAllSessions`, so the two cannot drift apart.
+ *
+ * ⚠️ **The index key outlives the kept field**: the "index key last, only when nothing new appeared" rule of
+ * `revokeAllSessions` holds only while nothing is kept. While a kept field remains the key is never deleted, and the routine
+ * `hDel`s the fields it revoked instead, so the index names exactly the sessions that are still live. A kept session that
+ * rotates during the revocation files its successor under the same family, which the next round recognises and skips.
+ *
+ * ⚠️ **It fails closed.** A field whose refresh hash is gone, or has no `familyId`, belongs to no family the caller could
+ * name, so it is revoked. So is every session when `keepFamilyId` matches none (a caller whose access hash was minted by 0.1.0
+ * has no `familyId` to pass, and uses `revokeAllSessions` instead of guessing one).
+ */
+export async function revokeOtherSessions(
+  store: Pick<SessionStore, 'hKeys' | 'hGet' | 'del' | 'hDel'>,
+  keys: Keyspace,
+  adminId: string,
+  keepFamilyId: string
+): Promise<number> {
+  return revokeIndexedSessions(store, keys, adminId, keepFamilyId)
+}
+
+/** The one loop behind `revokeAllSessions` (`keepFamilyId` undefined: nothing is spared) and `revokeOtherSessions`. */
+async function revokeIndexedSessions(
+  store: Pick<SessionStore, 'hKeys' | 'hGet' | 'del' | 'hDel'>,
+  keys: Keyspace,
+  adminId: string,
+  keepFamilyId: string | undefined
+): Promise<number> {
   const indexKey = keys.sessionIndex(adminId)
   const revoked = new Set<string>()
+  const kept = new Set<string>()
   let pending = await store.hKeys(indexKey)
 
   for (let attempt = 0; attempt < REVOKE_INDEX_REREAD_ATTEMPTS && pending.length > 0; attempt++) {
@@ -66,21 +107,27 @@ export async function revokeAllSessions(
       batch.map(async (field) => {
         const key = keys.sessionFromIndexField(field)
 
+        if (keepFamilyId !== undefined && (await store.hGet(key, 'familyId')) === keepFamilyId) {
+          kept.add(field)
+
+          return
+        }
+
         await retireAccessSession(store, key)
         await store.del(key)
+        revoked.add(field)
       })
     )
-    batch.forEach((field) => revoked.add(field))
 
-    pending = (await store.hKeys(indexKey)).filter((field) => !revoked.has(field))
+    pending = (await store.hKeys(indexKey)).filter((field) => !revoked.has(field) && !kept.has(field))
 
-    if (pending.length === 0) {
+    if (pending.length === 0 && kept.size === 0) {
       await store.del(indexKey)
 
       return revoked.size
     }
 
-    await Promise.all(batch.map((field) => store.hDel(indexKey, field)))
+    await Promise.all(batch.filter((field) => revoked.has(field)).map((field) => store.hDel(indexKey, field)))
   }
 
   return revoked.size

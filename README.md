@@ -27,7 +27,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@thedoctorweb_agency/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
 | `@thedoctorweb_agency/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
 | `@thedoctorweb_agency/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
-| `@thedoctorweb_agency/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeSessionFamily` |
+| `@thedoctorweb_agency/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
 | `@thedoctorweb_agency/qpanel-common/session/rateLimit` | `RATE_LIMITS` and `assertUnderRateLimit` |
 | `@thedoctorweb_agency/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
 | `@thedoctorweb_agency/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire; `KEYGRIP_ALGORITHM` |
@@ -82,8 +82,11 @@ const session = await resolveRefreshSession(redis, keys, { refreshToken: 'refres
 const next = await rotateSession(redis, keys, { session, presentedAccessToken })
 // the resource service
 const user = await readAccessSession(redis, keys, 'access:<uuid>') // { adminId, familyId?, ...claims } or undefined
+// a password change made from a live session: the caller's access hash names its family, and every other login ends
+const { familyId } = (await readAccessSession(redis, keys, 'access:<uuid>'))! // familyId is absent in a hash minted by 0.1.0
+const ended = await revokeOtherSessions(redis, keys, adminId, familyId) // how many it ended; the caller's login is untouched
 // the logout service, with the bearer token and no refresh cookie: ends the whole login, not only the access key
-const ended = await logoutAccessSession(redis, keys, 'access:<uuid>') // false when the token named no session
+const found = await logoutAccessSession(redis, keys, 'access:<uuid>') // false when the token named no session
 // every service that signs or verifies the refresh cookie: one algorithm, from here
 const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
 ```
@@ -103,7 +106,18 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   (`RefreshRaceRetryError`, nothing revoked). After that it is theft: the whole lineage (`familyId`) is revoked and the caller gets
   `RefreshRefusedError('replayed', familyId, adminId)`, the same answer as an expired token, with the ids for the audit log.
 - **Revocation.** `logoutSession` ends one session (both halves and its index field), `revokeAllSessions(adminId)` ends every
-  session of the account through its index, `revokeSessionFamily(familyId)` ends one lineage. A password or email change is
+  session of the account through its index, `revokeSessionFamily(familyId)` ends one lineage. An email change, or a password reset
+  from outside any session, is `revokeAllSessions`.
+- **Every session but the caller's.** `revokeOtherSessions(store, keys, adminId, keepFamilyId)` is `revokeAllSessions` with one
+  login spared, for "change my password, end my other sessions" made from a live session: the caller's `readAccessSession` answer
+  carries the `familyId` to keep. Per index field it reads the refresh hash's `familyId` with one single-key `hGet`; a field of the
+  kept family is skipped (neither revoked nor removed from the index), every other one is revoked exactly as `revokeAllSessions`
+  does (access half first, bounded re-read for logins that landed meanwhile). It answers how many it ended, the kept ones not
+  counted. ⚠️ While a kept field remains **the index key is never deleted** (the "index last, only when nothing new appeared" rule
+  holds only when nothing is kept): the revoked fields are removed one by one instead, so the index names exactly the live
+  sessions. A kept session that rotates meanwhile files its successor under the same family, which the next round spares too.
+  It **fails closed**: a field whose refresh hash is gone or has no `familyId` is revoked, and so is every session when
+  `keepFamilyId` matches none. A caller whose access hash was minted by 0.1.0 has no `familyId` to pass: it uses
   `revokeAllSessions`.
 - **Logout without the refresh cookie.** The access hash carries `familyId` (written by `createSession` and every rotation; a claim
   of that name never wins), so `logoutAccessSession(store, keys, 'access:<uuid>')` can end the whole login from the bearer token
