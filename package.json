@@ -10,7 +10,7 @@
   "bugs": {
     "url": "https://github.com/Axiumine/qpanel-common/issues"
   },
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-or-later",
   "publishConfig": {
     "access": "restricted",
     "registry": "https://registry.npmjs.org/"

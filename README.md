@@ -302,3 +302,10 @@ A change here reaches a consumer only as a published version: bump `version`, up
 (= `npm stage publish --registry=https://registry.npmjs.org/`), the owner approves the staged release with 2FA, then each
 consumer's range moves. Never `yarn link`, `file:`, `portal:` or a copied build. Registry and credentials: the parent
 workspace's `CLAUDE.md`, section "Package registry".
+
+## License
+
+`@thedoctorweb_agency/qpanel-common` is licensed under the **GNU Affero General Public License, version 3 or any later version**
+(`AGPL-3.0-or-later`, the same license as `@axiumine/koa-utils`; ADR-018). The full text is in [`LICENSE`](./LICENSE), and the
+published tarball carries it. The package stays **private** on npmjs.org (`"access": "restricted"`): the license says what a
+recipient of the code may do, not who may download it.

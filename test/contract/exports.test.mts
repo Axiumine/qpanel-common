@@ -209,10 +209,20 @@ describe('package.json exports map', () => {
   it('ships dist/ and nothing else, privately, with the pinned registry', () => {
     expect(packageJson.name).toBe('@thedoctorweb_agency/qpanel-common')
     expect(packageJson.files).toEqual(['dist'])
-    expect(packageJson.license).toBe('UNLICENSED')
+    expect(packageJson.license).toBe('AGPL-3.0-or-later')
     expect(packageJson.publishConfig).toEqual({ access: 'restricted', registry: 'https://registry.npmjs.org/' })
     expect(packageJson.engines.node).toBe('^26.13.1')
     expect(packageJson['type']).toBe('module')
+  })
+
+  it('carries the full text of the AGPL-3.0 in LICENSE, which npm puts in the tarball whatever `files` says', () => {
+    const text = readFileSync(join(root, 'LICENSE'), 'utf8')
+
+    expect(text).toContain('GNU AFFERO GENERAL PUBLIC LICENSE')
+    expect(text).toContain('Version 3, 19 November 2007')
+    expect(text).toContain('13. Remote Network Interaction; Use with the GNU General Public License.')
+    expect(text).toContain('END OF TERMS AND CONDITIONS')
+    expect(text).toContain('<https://www.gnu.org/licenses/>.')
   })
 
   it('declares exactly the runtime dependencies a consumer needs: kysely and pg, for src/db/ (the session helpers take their Redis client as an argument)', () => {

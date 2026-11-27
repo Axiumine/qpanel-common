@@ -21,16 +21,16 @@ raiseLicenseProblems: true
 
 # `keys` is THIS project's license, `allowed` the dependency licenses accepted against it.
 #
-# ⚠️ This package is `"license": "UNLICENSED"` (the license is an open question, and no LICENSE file exists), which
-# Qodana maps to PROPRIETARY-LICENSE. `keys` must carry the key Qodana derives from `package.json`, and a `keys` entry
-# that matches no project does not fail: the rule silently does nothing and the audit looks green while checking
-# nothing at all. If the license is ever decided, change `package.json` and this key in the same commit.
+# ⚠️ This package is `"license": "AGPL-3.0-or-later"` (ADR-018, `LICENSE`). `keys` must carry the key Qodana derives from
+# `package.json`, and a `keys` entry that matches no project does not fail: the rule silently does nothing and the audit
+# looks green while checking nothing at all. If the license ever changes, change `package.json` and this key in the same
+# commit.
 #
-# Everything the toolchain ships under is permissive (MIT, ISC, BSD, Apache-2.0); the entries below are the licenses
-# that are not, and that this package has decided to accept as build-time dependencies.
+# Everything the toolchain ships under is permissive (MIT, ISC, BSD, Apache-2.0), which the AGPL accepts; the entries
+# below are the licenses that are not permissive, and that this package has decided to accept as build-time dependencies.
 licenseRules:
-  - keys: ['PROPRIETARY-LICENSE']
-    allowed: ['PROPRIETARY-LICENSE', 'MPL-2.0', 'CC0-1.0', 'LGPL-3.0-or-later', 'LGPL-3.0-only']
+  - keys: ['AGPL-3.0-or-later']
+    allowed: ['AGPL-3.0-or-later', 'MPL-2.0', 'CC0-1.0', 'LGPL-3.0-or-later', 'LGPL-3.0-only']
 
 # Vulnerable-dependency check (SCA) and taint/SAST run automatically as part of the recommended profile on the Ultimate
 # linter: no extra key required.
