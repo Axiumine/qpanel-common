@@ -48,7 +48,7 @@ describe('createSession', () => {
 
     expect(tokens).toEqual({ accessToken: uuid(2), refreshToken: uuid(3) })
     expect(fake.calls).toEqual([
-      ['hSet', keyAccess, { email: 'admin@example.com', adminId: '7' }],
+      ['hSet', keyAccess, { email: 'admin@example.com', adminId: '7', familyId: uuid(1) }],
       [
         'hSet',
         keyRefresh,
@@ -92,7 +92,18 @@ describe('createSession', () => {
 
     await createSession(fake, keys, { adminId: '7', claims: { adminId: 'evil', email: 'a@x.it' }, rememberMe: false }, env)
 
-    expect(fake.hash(keys.session(`access:${uuid(2)}`))).toEqual({ adminId: '7', email: 'a@x.it' })
+    expect(fake.hash(keys.session(`access:${uuid(2)}`))).toEqual({ adminId: '7', email: 'a@x.it', familyId: uuid(1) })
+  })
+
+  it('does not let a claim named familyId win: the access hash names the lineage the refresh hash names', async () => {
+    const { fake, env } = setup()
+
+    await createSession(fake, keys, { adminId: '7', claims: { familyId: 'evil', email: 'a@x.it' }, rememberMe: false }, env)
+
+    const access = fake.hash(keys.session(`access:${uuid(2)}`))
+
+    expect(access).toEqual({ adminId: '7', email: 'a@x.it', familyId: uuid(1) })
+    expect(access?.['familyId']).toBe(fake.hash(keys.session(`refresh:${uuid(3)}`))?.['familyId'])
   })
 
   it('takes the long cap only for the boolean true', async () => {
@@ -560,7 +571,7 @@ describe('rotateSession', () => {
     expect(fake.calls).toEqual([
       ['incr', meter],
       ['expire', meter, 3600],
-      ['hSet', newAccess, freshClaimsWithAdmin],
+      ['hSet', newAccess, freshAccessHash],
       [
         'hSet',
         newRefresh,
@@ -612,7 +623,25 @@ describe('rotateSession', () => {
 
     const tokens = await rotateSession(fake, keys, { session: { ...session, claims: { email: 'changed@example.com' } } }, env)
 
-    expect(fake.hash(keys.session(`access:${tokens.accessToken}`))).toEqual({ email: 'changed@example.com', adminId: '7' })
+    expect(fake.hash(keys.session(`access:${tokens.accessToken}`))).toEqual({
+      email: 'changed@example.com',
+      adminId: '7',
+      familyId: uuid(1)
+    })
+  })
+
+  it("does not let a claim named familyId win on a rotation either: the lineage is the session's", async () => {
+    const { fake, env } = setup()
+    const { session } = await resolved(fake, env)
+
+    const tokens = await rotateSession(
+      fake,
+      keys,
+      { session: { ...session, claims: { email: 'a@x.it', familyId: 'evil', adminId: 'evil' } } },
+      env
+    )
+
+    expect(fake.hash(keys.session(`access:${tokens.accessToken}`))).toEqual({ email: 'a@x.it', adminId: '7', familyId: uuid(1) })
   })
 
   it('deletes the access key once when the presented token names it', async () => {
@@ -733,7 +762,8 @@ describe('rotateSession', () => {
   })
 })
 
-const freshClaimsWithAdmin = { ...freshClaims, adminId: '7' }
+/** The access hash a rotation of the first login writes: the fresh claims, the account, and the lineage of the login. */
+const freshAccessHash = { ...freshClaims, adminId: '7', familyId: uuid(1) }
 
 describe('a whole session, end to end', () => {
   it('rotates once, lets the new token rotate again, and treats the first token as a lost race and then as theft', async () => {

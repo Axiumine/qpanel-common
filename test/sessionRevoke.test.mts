@@ -2,9 +2,17 @@ import { createHash } from 'node:crypto'
 
 import { describe, expect, it } from 'vitest'
 
+import { RefreshRefusedError } from '../src/session/errors.mts'
 import { createKeyspace } from '../src/session/keyspace.mts'
-import { logoutSession, REVOKE_INDEX_REREAD_ATTEMPTS, revokeAllSessions, revokeSessionFamily } from '../src/session/revoke.mts'
-import { FakeRedis } from './support/fakeRedis.mts'
+import { createSession, resolveRefreshSession, rotateSession } from '../src/session/lifecycle.mts'
+import {
+  logoutAccessSession,
+  logoutSession,
+  REVOKE_INDEX_REREAD_ATTEMPTS,
+  revokeAllSessions,
+  revokeSessionFamily
+} from '../src/session/revoke.mts'
+import { fakeEnv, FakeRedis } from './support/fakeRedis.mts'
 
 const keys = createKeyspace('qpanel_dev:')
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
@@ -206,5 +214,157 @@ describe('logoutSession', () => {
       ['del', refreshKey]
     ])
     expect(fake.hash(accessKey)).toBeUndefined()
+  })
+})
+
+describe('logoutAccessSession', () => {
+  const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const claims = { email: 'admin@example.com' }
+  const index = keys.sessionIndex('7')
+
+  it('ends the whole login from the access token alone: the family walk, then the access key, and answers true', async () => {
+    const fake = new FakeRedis()
+    const env = fakeEnv(fake)
+    const first = await createSession(fake, keys, { adminId: '7', claims, rememberMe: false }, env)
+
+    await createSession(fake, keys, { adminId: '7', claims, rememberMe: true }, env)
+
+    const accessToken = `access:${first.accessToken}`
+    const accessKey = keys.session(accessToken)
+    const refreshKey = keys.session(`refresh:${first.refreshToken}`)
+    const family = keys.family(uuid(1))
+
+    fake.calls = []
+
+    expect(await logoutAccessSession(fake, keys, accessToken)).toBe(true)
+    expect(fake.calls).toEqual([
+      ['hGetAll', accessKey],
+      ['sMembers', family],
+      ['del', accessKey],
+      ['del', refreshKey],
+      ['del', family],
+      ['del', accessKey]
+    ])
+    expect(fake.hash(accessKey)).toBeUndefined()
+    expect(fake.hash(refreshKey)).toBeUndefined()
+    expect(fake.members(family)).toBeUndefined()
+  })
+
+  it('leaves the other logins of the account, and the index, alone', async () => {
+    const fake = new FakeRedis()
+    const env = fakeEnv(fake)
+    const first = await createSession(fake, keys, { adminId: '7', claims, rememberMe: false }, env)
+    const second = await createSession(fake, keys, { adminId: '7', claims, rememberMe: false }, env)
+    const field = sha(`refresh:${first.refreshToken}`)
+    const otherField = sha(`refresh:${second.refreshToken}`)
+
+    await logoutAccessSession(fake, keys, `access:${first.accessToken}`)
+
+    expect(fake.hash(keys.session(`access:${second.accessToken}`))).toBeDefined()
+    expect(fake.hash(keys.session(`refresh:${second.refreshToken}`))).toBeDefined()
+    expect(fake.members(keys.family(uuid(4)))).toHaveLength(2)
+    // the account index is not touched: its fields carry their own TTL, and revokeAllSessions tolerates a stale one
+    expect(Object.keys(fake.hash(index) ?? {}).sort()).toEqual([field, otherField].sort())
+  })
+
+  it('ends the refresh session of a rotated login too, so its token no longer resolves', async () => {
+    const fake = new FakeRedis()
+    const env = fakeEnv(fake)
+    const login = await createSession(fake, keys, { adminId: '7', claims, rememberMe: false }, env)
+    const readClaims = () => Promise.resolve(claims)
+    const session = await resolveRefreshSession(fake, keys, { refreshToken: `refresh:${login.refreshToken}`, readClaims }, env)
+    const rotated = await rotateSession(fake, keys, { session }, env)
+    const family = keys.family(uuid(1))
+
+    expect(await logoutAccessSession(fake, keys, `access:${rotated.accessToken}`)).toBe(true)
+    expect(fake.members(family)).toBeUndefined()
+    expect(fake.hash(keys.session(`access:${rotated.accessToken}`))).toBeUndefined()
+    expect(fake.hash(keys.session(`refresh:${rotated.refreshToken}`))).toBeUndefined()
+
+    const refused = await resolveRefreshSession(
+      fake,
+      keys,
+      { refreshToken: `refresh:${rotated.refreshToken}`, readClaims },
+      env
+    ).catch((e: unknown) => e)
+
+    expect(refused).toBeInstanceOf(RefreshRefusedError)
+    expect(refused).toMatchObject({ reason: 'missing' })
+  })
+
+  it('ends only itself for an access hash minted by 0.1.0, which names no family, and answers true', async () => {
+    const fake = new FakeRedis()
+    const accessKey = keys.session('access:old')
+    const refreshKey = keys.session('refresh:old')
+
+    fake.seedHash(accessKey, { adminId: '7', email: 'admin@example.com' })
+    fake.seedHash(refreshKey, { adminId: '7', familyId: 'fam', accessKey })
+
+    expect(await logoutAccessSession(fake, keys, 'access:old')).toBe(true)
+    expect(fake.calls).toEqual([
+      ['hGetAll', accessKey],
+      ['del', accessKey]
+    ])
+    expect(fake.hash(accessKey)).toBeUndefined()
+    expect(fake.hash(refreshKey)).toBeDefined()
+  })
+
+  it('reads an empty familyId as none, and never builds the key of a family with no name', async () => {
+    const fake = new FakeRedis()
+    const accessKey = keys.session('access:blank')
+
+    fake.seedHash(accessKey, { adminId: '7', familyId: '' })
+
+    expect(await logoutAccessSession(fake, keys, 'access:blank')).toBe(true)
+    expect(fake.calls).toEqual([
+      ['hGetAll', accessKey],
+      ['del', accessKey]
+    ])
+  })
+
+  it('answers false for a token that names no session, and still deletes its key', async () => {
+    const fake = new FakeRedis()
+    const accessKey = keys.session('access:none')
+
+    expect(await logoutAccessSession(fake, keys, 'access:none')).toBe(false)
+    expect(fake.calls).toEqual([
+      ['hGetAll', accessKey],
+      ['del', accessKey]
+    ])
+  })
+
+  it('answers false for a hash with no adminId and does not trust the family it names', async () => {
+    const fake = new FakeRedis()
+    const accessKey = keys.session('access:noadmin')
+    const family = keys.family('fam')
+
+    fake.seedHash(accessKey, { email: 'admin@example.com', familyId: 'fam' })
+    fake.seedHash('member', { adminId: '7' })
+    await fake.sAdd(family, ['member'])
+    fake.calls = []
+
+    expect(await logoutAccessSession(fake, keys, 'access:noadmin')).toBe(false)
+    expect(fake.calls).toEqual([
+      ['hGetAll', accessKey],
+      ['del', accessKey]
+    ])
+    expect(fake.hash(accessKey)).toBeUndefined()
+    expect(fake.hash('member')).toBeDefined()
+    expect(fake.members(family)).toEqual(['member'])
+  })
+
+  it('keeps the access key and the family key when deleting a member fails, so the same logout can be tried again', async () => {
+    const fake = new FakeRedis()
+    const env = fakeEnv(fake)
+    const login = await createSession(fake, keys, { adminId: '7', claims, rememberMe: false }, env)
+    const accessToken = `access:${login.accessToken}`
+
+    fake.failOn('del', 1)
+
+    await expect(logoutAccessSession(fake, keys, accessToken)).rejects.toThrow('injected failure')
+    expect(fake.hash(keys.session(accessToken))).toBeDefined()
+    expect(fake.members(keys.family(uuid(1)))).toBeDefined()
+    expect(await logoutAccessSession(fake, keys, accessToken)).toBe(true)
+    expect(fake.members(keys.family(uuid(1)))).toBeUndefined()
   })
 })

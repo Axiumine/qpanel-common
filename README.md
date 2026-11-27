@@ -4,7 +4,9 @@ qPanel shared library: DB types, encryption, session helpers, connection builder
 
 `@thedoctorweb_agency/qpanel-common` is a **private** npmjs package, consumed by the four services and the admin SPA of qPanel. It
 has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`, and the
-session helpers take their Redis client as an argument. Nothing here listens on a port, reads an environment variable or logs.
+session helpers take their Redis client as an argument. `@types/pg` is a dependency too, because the emitted `db/createDatabase`
+declarations import `pg`'s types: a consumer needs no `@types/pg` of its own. Nothing here listens on a port, reads an environment
+variable or logs.
 
 > **Status (0.1.0):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
 > catalogues, the connection-string and create-script builders, and the Redis-backed session, token and rate-limit helpers.
@@ -18,17 +20,17 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
-| `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the four enums as constants and types, the schema name |
+| `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the four enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
 | `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@thedoctorweb_agency/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
 | `@thedoctorweb_agency/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
 | `@thedoctorweb_agency/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
 | `@thedoctorweb_agency/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
-| `@thedoctorweb_agency/qpanel-common/session/revoke` | `logoutSession`, `revokeAllSessions`, `revokeSessionFamily` |
+| `@thedoctorweb_agency/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeSessionFamily` |
 | `@thedoctorweb_agency/qpanel-common/session/rateLimit` | `RATE_LIMITS` and `assertUnderRateLimit` |
 | `@thedoctorweb_agency/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
-| `@thedoctorweb_agency/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire |
+| `@thedoctorweb_agency/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire; `KEYGRIP_ALGORITHM` |
 | `@thedoctorweb_agency/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
 
 ## Database
@@ -73,12 +75,17 @@ import { createSession, resolveRefreshSession, rotateSession } from '@thedoctorw
 const keys = createKeyspace(process.env.REDIS_KEY) // 'qpanel_dev:': throws on anything else, a wrong environment included
 
 // login: the password is already checked, and so are assertUnderRateLimit(…, RATE_LIMITS.loginIp / loginEmail, …)
+// adminId is ADMIN_ID ('1') from db/schema: there is one admin, and admin.id is CHECK (id = 1)
 const { accessToken, refreshToken } = await createSession(redis, keys, { adminId, claims: { email }, rememberMe })
 // the refresh service: `verifySignedRefreshToken` (koa-utils) returns 'refresh:<uuid>'
 const session = await resolveRefreshSession(redis, keys, { refreshToken: 'refresh:<uuid>', readClaims })
 const next = await rotateSession(redis, keys, { session, presentedAccessToken })
 // the resource service
-const user = await readAccessSession(redis, keys, 'access:<uuid>') // { adminId, ...claims } or undefined
+const user = await readAccessSession(redis, keys, 'access:<uuid>') // { adminId, familyId?, ...claims } or undefined
+// the logout service, with the bearer token and no refresh cookie: ends the whole login, not only the access key
+const ended = await logoutAccessSession(redis, keys, 'access:<uuid>') // false when the token named no session
+// every service that signs or verifies the refresh cookie: one algorithm, from here
+const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
 ```
 
 ### What it does
@@ -98,6 +105,13 @@ const user = await readAccessSession(redis, keys, 'access:<uuid>') // { adminId,
 - **Revocation.** `logoutSession` ends one session (both halves and its index field), `revokeAllSessions(adminId)` ends every
   session of the account through its index, `revokeSessionFamily(familyId)` ends one lineage. A password or email change is
   `revokeAllSessions`.
+- **Logout without the refresh cookie.** The access hash carries `familyId` (written by `createSession` and every rotation; a claim
+  of that name never wins), so `logoutAccessSession(store, keys, 'access:<uuid>')` can end the whole login from the bearer token
+  alone: one `hGetAll` of the access hash, then `revokeSessionFamily` (one single-key `del` per member, the family key last), then
+  a `del` of the access key (a no-op when the walk took it). It answers `false` when the token names no session (no `adminId`: the
+  access key is still deleted), `true` otherwise. An access hash minted by 0.1.0 has no `familyId`: it ends only itself, and
+  expires within 90 minutes. The account index is left alone: its field carries its own TTL and `revokeAllSessions` tolerates a
+  stale one. Without the cookie `logoutSession` could end the access half only; this is the call for that case.
 - **Rate limits** (`RATE_LIMITS`, fixed window): `loginIp` 20 per 15 min, `loginEmail` 50 per hour, `refreshToken` 20 per minute,
   `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `emailChange` 5 per hour.
   `assertUnderRateLimit` throws `RateLimitError`.
@@ -105,7 +119,9 @@ const user = await readAccessSession(redis, keys, 'access:<uuid>') // { adminId,
   for a week) and the email-change token (`email-change:<sha256>` holds the new address for 24 h). Neither check consumes the
   token: the caller deletes it after its database write commits.
 - **Keygrip keys** (`session/keygrip`): the array of cookie-signing keys lives wrapped (AES-256-GCM, the version as AAD) under the
-  `KEYGRIP_KEK` of each service. `readKek(value)`, `readKeygrip`, `seedKeygrip`, `rotateKeygrip`, `retireKeygrip`;
+  `KEYGRIP_KEK` of each service. `KEYGRIP_ALGORITHM` (`'sha512'`) is the algorithm every service signs and verifies the cookie with
+  (`new Keygrip(keys, KEYGRIP_ALGORITHM)`): a name, so this package does not depend on `keygrip`. `readKek(value)`, `readKeygrip`,
+  `seedKeygrip`, `rotateKeygrip`, `retireKeygrip`;
   `assertRedisNamespace` refuses to boot a service whose `REDIS_KEY` names a namespace nobody seeded. There is no compare-and-set
   and no live reload yet: a rotation takes effect when each service next reads the record (a restart).
 
@@ -121,7 +137,7 @@ move together with another is written `<REDIS_KEY>{<group>}:<rest>` and goes in 
 
 | Key | Type | Holds | TTL |
 |---|---|---|---|
-| `<P><d('access:<uuid>')>` | hash | the claims the service passed (`email` today) and `adminId` | min(30 to 90 min, what is left of the cap) |
+| `<P><d('access:<uuid>')>` | hash | the claims the service passed (`email` today), `adminId` and `familyId` (the login it descends from; absent in a hash minted by 0.1.0) | min(30 to 90 min, what is left of the cap) |
 | `<P><d('refresh:<uuid>')>` | hash | `adminId`, `familyId`, `originalLogin` (epoch ms), `sessionCapDays` (`1` or `30`), `accessKey` (the full key of the access hash) | what is left of the cap |
 | `<P>used:<d('refresh:<uuid>')>` | hash | `familyId`, `consumedAt` (epoch ms), `adminId`: the tombstone of a rotated token | what is left of the cap |
 | `<P>claim:<d('refresh:<uuid>')>` | string | the counter that decides who rotates a token | 10 s |
@@ -148,7 +164,7 @@ a PostgreSQL id, so the three middleware factories cannot read what this package
 | `redisClient` (`dataSources/Redis`: a cluster client from `REDIS_IS_CLUSTER`, `REDIS_DB1..3_HOST/PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`), `isValidUuidV4`, the SocketLabs mailer | **use as is** |
 | `authenticatedResourceHandler`: `hGetAll('<REDIS_KEY>access:<uuid>')`, needs `id`, blocks on `disabled` / `deleted`, sets `ctx.state.user = { ...hash, id: ObjectId }` | **replace** with a handler over `readAccessSession` (key `<P><d('access:<uuid>')>`, field `adminId`) |
 | `authenticatedAuthorizationHandler`: `hGetAll('<REDIS_KEY>refresh:<uuid>')`, same `id` and `ObjectId`, sets `ctx.state.user.refreshToken` | **replace**: `verifySignedRefreshToken` then `resolveRefreshSession` |
-| `authenticatedLogoutHandler`: `hGet('<REDIS_KEY>refresh:<uuid>', 'id')` and, optionally, the same for the access token | **replace**: `verifySignedRefreshToken`, then `logoutSession` |
+| `authenticatedLogoutHandler`: `hGet('<REDIS_KEY>refresh:<uuid>', 'id')` and, optionally, the same for the access token | **replace**: `verifySignedRefreshToken`, then `logoutSession`; with no usable cookie, `logoutAccessSession` on the bearer token |
 | the `login*`, `refresh`, `logout`, `signUp`, `updatePassword`, `resetPwd` and `emailChangeHashVerify` mutations, `UserBase` and the other Mongoose models, the `access/*` flows, `registerNewUser`, `userExist`, the Mongo log models | **replace**: they read Mongo and write raw-token sessions. The qPanel mutations call this package and `qpanel-common/db` |
 | `generateAccessToken`, `generateRefreshToken` (a `randomUUID()` each) | use `createSession` / `rotateSession`, which mint both |
 | `accessTokenExpiry()` (`Math.random`, banned here) | `accessTokenTtlSeconds()` (`crypto.randomInt`) |

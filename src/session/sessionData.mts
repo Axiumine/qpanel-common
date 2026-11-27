@@ -31,8 +31,12 @@ export interface SessionStore {
  */
 export type SessionClaims = Readonly<Record<string, string>>
 
-/** What the resource and logout services read from the access hash: the claims, and `adminId` always. */
-export type AccessSession = Record<string, string> & { adminId: string }
+/**
+ * What the resource and logout services read from the access hash: the claims, and `adminId` always. `familyId` (the login
+ * the session descends from, an opaque uuid and not a credential) is there for every hash written by 0.2.0 or later; an
+ * access hash minted by 0.1.0 lacks it, and such a hash expires within 90 minutes.
+ */
+export type AccessSession = Record<string, string> & { adminId: string; familyId?: string }
 
 /**
  * What the refresh hash holds. ⚠️ **Every field is a string, and every lineage field is required**: a refresh hash

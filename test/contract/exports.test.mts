@@ -43,7 +43,7 @@ const PUBLIC_API: Record<string, string[]> = {
   './connection/outputs': ['buildConnectionOutputs'],
   './connection/types': ['ConnectionInputError', 'MASK'],
   './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
-  './db/schema': ['DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS', 'INVOICE_FREQUENCIES'],
+  './db/schema': ['ADMIN_ID', 'DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS', 'INVOICE_FREQUENCIES'],
   './encryption/masterKeyRing': [
     'MASTER_KEY_LENGTH',
     'MasterKeyError',
@@ -72,6 +72,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'SessionInputError'
   ],
   './session/keygrip': [
+    'KEYGRIP_ALGORITHM',
     'KEYGRIP_IV_BYTES',
     'KEYGRIP_KEK_BYTES',
     'KEYGRIP_KEY_BYTES',
@@ -125,7 +126,13 @@ const PUBLIC_API: Record<string, string[]> = {
     'readEmailChangeToken'
   ],
   './session/rateLimit': ['RATE_LIMITS', 'assertUnderRateLimit'],
-  './session/revoke': ['REVOKE_INDEX_REREAD_ATTEMPTS', 'logoutSession', 'revokeAllSessions', 'revokeSessionFamily'],
+  './session/revoke': [
+    'REVOKE_INDEX_REREAD_ATTEMPTS',
+    'logoutAccessSession',
+    'logoutSession',
+    'revokeAllSessions',
+    'revokeSessionFamily'
+  ],
   './session/sessionData': ['indexSession', 'readAccessSession', 'readSessionHash', 'retireAccessSession', 'unindexSession']
 }
 
@@ -225,8 +232,9 @@ describe('package.json exports map', () => {
     expect(text).toContain('<https://www.gnu.org/licenses/>.')
   })
 
-  it('declares exactly the runtime dependencies a consumer needs: kysely and pg, for src/db/ (the session helpers take their Redis client as an argument)', () => {
-    expect(Object.keys(packageJson['dependencies'] as Record<string, string>).sort()).toEqual(['kysely', 'pg'])
+  it('declares exactly the runtime dependencies a consumer needs: kysely and pg, for src/db/, and @types/pg, because the emitted declarations import pg (the session helpers take their Redis client as an argument)', () => {
+    expect(Object.keys(packageJson['dependencies'] as Record<string, string>).sort()).toEqual(['@types/pg', 'kysely', 'pg'])
+    expect(Object.keys((packageJson['devDependencies'] ?? {}) as Record<string, string>)).not.toContain('@types/pg')
     expect(packageJson['peerDependencies']).toBeUndefined()
   })
 })

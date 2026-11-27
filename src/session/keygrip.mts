@@ -22,6 +22,13 @@ import { SESSION_CAP_DAYS_REMEMBERED } from './lifetime.mjs'
  * The record is the one key with no TTL: a key set that expired would stop every service from booting.
  */
 
+/**
+ * The HMAC algorithm every service signs and verifies the refresh cookie with: `new Keygrip(keys, KEYGRIP_ALGORITHM)`. ⚠️ **The
+ * four services must agree on it**: a cookie signed with one algorithm never verifies under another, so a service that
+ * hard-codes its own logs every user out of the others. It is a name, not a dependency: this package does not import `keygrip`.
+ */
+export const KEYGRIP_ALGORITHM = 'sha512'
+
 /** The IV length this format writes, in bytes: the GCM standard, used as the counter block directly. */
 export const KEYGRIP_IV_BYTES = 12
 

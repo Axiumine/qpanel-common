@@ -113,6 +113,7 @@
     }
   },
   "dependencies": {
+    "@types/pg": "^8.23.1",
     "kysely": "^0.29.9",
     "pg": "^8.23.1"
   },
@@ -123,7 +124,6 @@
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.1.1",
-    "@types/pg": "^8.23.1",
     "@typescript-eslint/eslint-plugin": "^8.36.0",
     "@typescript-eslint/parser": "^8.36.0",
     "@vitest/coverage-v8": "^5.1.0",

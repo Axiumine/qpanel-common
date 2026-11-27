@@ -1,6 +1,6 @@
 import { hashSessionToken } from './digest.mjs'
 import type { Keyspace } from './keyspace.mjs'
-import { retireAccessSession, type SessionStore } from './sessionData.mjs'
+import { readAccessSession, retireAccessSession, type SessionStore } from './sessionData.mjs'
 
 /**
  * Destroys every session key descended from one login. The set at `family:<familyId>` names **fully-qualified Redis
@@ -111,4 +111,47 @@ export async function logoutSession(
   await store.hDel(keys.sessionIndex(adminId), hashSessionToken(tokens.prefixedRefreshToken))
 
   return true
+}
+
+/**
+ * Ends the whole login an access token belongs to, given the access token and nothing else: the logout of a client that
+ * has no refresh cookie to present (it expired, was cleared, or never reached the service). Answers `false` when the token
+ * names no session (the session already ended: the caller answers "already done"), `true` otherwise.
+ *
+ * What it ends is the **family** the access hash names (`familyId`, written by `createSession` and every rotation): the
+ * access token, the refresh session of the same login, and every key a rotation filed under that family. Ending only the
+ * access key, as `logoutSession` does without a refresh token, would leave the refresh session alive to its cap (1 or 30 days).
+ *
+ * The order is the security content:
+ *
+ * 1. **One `hGetAll` of the access hash**, the only read: it answers both "is there a session" and "which family".
+ * 2. **`revokeSessionFamily` before the access key goes**, for the reason it gives: one single-key `del` per member, the
+ *    family key last, so a failure half-way leaves the record that finishes the job. The access key is itself a member,
+ *    so the family walk usually deletes it.
+ * 3. **The access key is deleted last, whatever came before**: a no-op when the family walk already took it, and the one
+ *    command that ends a hash with no `familyId`.
+ *
+ * ⚠️ **An access hash minted by 0.1.0 has no `familyId`**: it ends only itself and answers `true`. Such a hash expires within
+ * 90 minutes and cannot be linked to its refresh session from here (the index holds digests of refresh tokens and no access
+ * key). A hash with no `adminId` is no session: it answers `false`, and the access key is still deleted (harmless, idempotent).
+ *
+ * ⚠️ **A failure half-way throws the store's error**, with the family key still in place (it is the last of the family to go). A
+ * retry with the same token finishes the job as long as the access hash survived; when the walk had already taken it, the
+ * refresh session ends by its own TTL, or by `logoutSession` with the cookie. Nothing in an error names a token or a family.
+ *
+ * The account index is left alone, as `revokeSessionFamily` documents: its field carries its own TTL (the cap left), and
+ * `revokeAllSessions` tolerates a stale one.
+ */
+export async function logoutAccessSession(
+  store: Pick<SessionStore, 'hGetAll' | 'sMembers' | 'del'>,
+  keys: Keyspace,
+  prefixedAccessToken: string
+): Promise<boolean> {
+  const session = await readAccessSession(store, keys, prefixedAccessToken)
+
+  if (session?.familyId) await revokeSessionFamily(store, keys, session.familyId)
+
+  await store.del(keys.session(prefixedAccessToken))
+
+  return session !== undefined
 }

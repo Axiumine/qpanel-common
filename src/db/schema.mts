@@ -25,6 +25,14 @@ import type { SecretPurpose } from '../encryption/secretCipher.mjs'
 /** The PostgreSQL schema that holds every qPanel table. */
 export const DATABASE_SCHEMA = 'qpanel'
 
+/**
+ * The id of the one admin, as text: what `createSession` takes as `adminId` and what every session hash, index key and audit
+ * row stores, because a Redis hash value is a string. ⚠️ **It is `'1'` because `admin.id` is `CHECK (id = 1)`**: the table is a
+ * singleton, one row ever, so the id is a constant and no service reads it from the database to know it. The column is a number
+ * (`AdminTable.id`): `Number(ADMIN_ID)` is the value to compare it with.
+ */
+export const ADMIN_ID = '1'
+
 /** The values of the `qpanel.environment` enum. */
 export const ENVIRONMENTS = ['development', 'testing', 'staging', 'production'] as const
 

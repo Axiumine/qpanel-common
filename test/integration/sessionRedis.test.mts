@@ -21,7 +21,7 @@ import {
   readEmailChangeToken
 } from '../../src/session/oneShotTokens.mts'
 import { assertUnderRateLimit, RATE_LIMITS } from '../../src/session/rateLimit.mts'
-import { logoutSession, revokeAllSessions } from '../../src/session/revoke.mts'
+import { logoutAccessSession, logoutSession, revokeAllSessions } from '../../src/session/revoke.mts'
 import { readAccessSession } from '../../src/session/sessionData.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 
@@ -56,7 +56,8 @@ describe('login, refresh, rotation, replay and logout on a cluster', () => {
     // the middleware's read: the access hash, by the digest of the prefixed token
     expect(await readAccessSession(cluster, keys, `access:${login.accessToken}`)).toEqual({
       adminId: '7',
-      email: 'admin@example.com'
+      email: 'admin@example.com',
+      familyId: expect.any(String) as string
     })
 
     // rotation
@@ -68,7 +69,8 @@ describe('login, refresh, rotation, replay and logout on a cluster', () => {
     expect(await readAccessSession(cluster, keys, `access:${login.accessToken}`)).toBeUndefined()
     expect(await readAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toEqual({
       adminId: '7',
-      email: 'fresh@example.com'
+      email: 'fresh@example.com',
+      familyId: session.familyId
     })
 
     // the old token: a lost race now, theft after the window (waited out by moving the tombstone's age instead of the clock)
@@ -120,6 +122,38 @@ describe('login, refresh, rotation, replay and logout on a cluster', () => {
     expect(await readAccessSession(cluster, keys, `access:${second.accessToken}`)).toBeDefined()
     expect(await logoutSession(cluster, keys, { prefixedRefreshToken: `refresh:${first.refreshToken}` })).toBe(false)
     expect(Object.keys(await cluster.hGetAll(keys.sessionIndex('7')))).toHaveLength(1)
+  })
+
+  it('ends the whole login from its access token alone, whichever slot each key hashes to, and no other login', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const login = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+    const other = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: true })
+    const session = await resolveRefreshSession(cluster, keys, {
+      refreshToken: `refresh:${login.refreshToken}`,
+      readClaims: readFresh
+    })
+    // one rotation, so the family names two generations of keys: the first pair is already gone, the second is live
+    const rotated = await rotateSession(cluster, keys, { session })
+    const family = keys.family(session.familyId)
+    const access = await readAccessSession(cluster, keys, `access:${rotated.accessToken}`)
+
+    expect(access?.familyId).toBe(session.familyId)
+    expect(await cluster.exists(family)).toBe(1)
+
+    expect(await logoutAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toBe(true)
+
+    expect(await readAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toBeUndefined()
+    expect(await cluster.exists(keys.session(`refresh:${rotated.refreshToken}`))).toBe(0)
+    expect(await cluster.exists(family)).toBe(0)
+    await expect(
+      resolveRefreshSession(cluster, keys, { refreshToken: `refresh:${rotated.refreshToken}`, readClaims: readFresh })
+    ).rejects.toMatchObject({ reason: 'missing' })
+
+    // the account's other login is untouched, and a second logout with the same token has nothing left to end
+    expect(await readAccessSession(cluster, keys, `access:${other.accessToken}`)).toBeDefined()
+    expect(await cluster.exists(keys.session(`refresh:${other.refreshToken}`))).toBe(1)
+    expect(await logoutAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toBe(false)
   })
 
   it('revokes every session of an account, whichever slot its keys hash to', async () => {

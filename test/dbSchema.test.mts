@@ -2,6 +2,7 @@ import type { Insertable, Selectable, Updateable } from 'kysely'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
+  ADMIN_ID,
   type Database,
   DATABASE_SCHEMA,
   DB_ENGINES,
@@ -17,6 +18,12 @@ import {
 describe('the enums of the database', () => {
   it('names the schema qpanel', () => {
     expect(DATABASE_SCHEMA).toBe('qpanel')
+  })
+
+  it('names the one admin: the text of the id that CHECK (id = 1) allows', () => {
+    expect(ADMIN_ID).toBe('1')
+    expect(Number(ADMIN_ID)).toBe(1)
+    expectTypeOf<typeof ADMIN_ID>().toEqualTypeOf<'1'>()
   })
 
   it('lists the environments in the order of the qpanel.environment enum', () => {

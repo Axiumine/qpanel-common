@@ -80,7 +80,9 @@ function mintPair(keys: Keyspace, uuid: () => string): Pair {
  * Writes one access/refresh pair, files the refresh session under its account and its lineage, and gives every key its
  * TTL. Shared by login and rotation, so a session minted by either has exactly one shape.
  *
- * - **The access hash is `claims` plus `adminId`**, in that order: a claim named `adminId` never wins.
+ * - **The access hash is `claims`, `adminId` and `familyId`**, in that order: a claim named `adminId` or `familyId` never
+ *   wins. `familyId` is what lets a logout that holds only the access token end the whole login (`logoutAccessSession`);
+ *   it is an opaque random uuid, not a credential.
  * - **The refresh hash is the lineage and `accessKey`**: everything else is re-read from the database on the next refresh,
  *   so a stale email cannot survive in it.
  * - **Every TTL is derived from the cap**: the refresh key, the lineage set and the index field live exactly as long as the
@@ -99,7 +101,10 @@ async function writePair(
   const remaining = sessionCapRemainingSeconds(lineage.originalLogin, lineage.sessionCapDays, env.now())
   const refreshData: RefreshSessionData = { adminId, ...lineage, accessKey: pair.keyAccess }
 
-  await Promise.all([store.hSet(pair.keyAccess, { ...claims, adminId }), store.hSet(pair.keyRefresh, { ...refreshData })])
+  await Promise.all([
+    store.hSet(pair.keyAccess, { ...claims, adminId, familyId: lineage.familyId }),
+    store.hSet(pair.keyRefresh, { ...refreshData })
+  ])
   await Promise.all([
     store.expire(pair.keyAccess, Math.min(env.accessTtlSeconds(), remaining)),
     store.expire(pair.keyRefresh, remaining)

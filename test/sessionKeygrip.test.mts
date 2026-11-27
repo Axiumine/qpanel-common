@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 
 import { describe, expect, it } from 'vitest'
 
 import { KeygripError, type KeygripErrorCode } from '../src/session/errors.mts'
 import {
   assertRedisNamespace,
+  KEYGRIP_ALGORITHM,
   KEYGRIP_IV_BYTES,
   KEYGRIP_KEK_BYTES,
   KEYGRIP_KEY_BYTES,
@@ -67,6 +68,13 @@ describe('sizes', () => {
     expect(KEYGRIP_KEK_BYTES).toBe(32)
     expect(KEYGRIP_KEY_BYTES).toBe(64)
     expect(KEYGRIP_MAX_KEYS).toBe(5)
+  })
+})
+
+describe('KEYGRIP_ALGORITHM', () => {
+  it('is the HMAC every service signs the refresh cookie with, and one Node can compute', () => {
+    expect(KEYGRIP_ALGORITHM).toBe('sha512')
+    expect(createHmac(KEYGRIP_ALGORITHM, 'a made-up key').update('refresh_token=x').digest()).toHaveLength(64)
   })
 })
 
