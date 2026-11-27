@@ -27,6 +27,9 @@ export class ConnectionInputError extends Error {
  * - `sslmode` (PostgreSQL, text): `disable`, `allow`, `prefer`, `require`, `verify-ca` or `verify-full`.
  * - `db` (Redis, integer or digits): the database index of an account that names no database.
  * - `charset` and `collation` (MySQL, text): the character set and collation `CREATE DATABASE` uses.
+ * - `noBackslashEscapes` (MySQL, boolean, default `false`): the server runs with `NO_BACKSLASH_ESCAPES` in its `sql_mode`, so it
+ *   reads a backslash in a string literal literally. When `true` the create script stops doubling backslashes; every other
+ *   output is the same. Only the boolean `true` counts.
  */
 export interface InstanceDescription {
   readonly engine: DbEngine

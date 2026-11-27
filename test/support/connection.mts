@@ -164,12 +164,13 @@ export function splitRedisArguments(line: string): string[] | null {
   }
 }
 
-export type SqlDialect = 'postgres' | 'mysql'
+export type SqlDialect = 'postgres' | 'mysql' | 'mysql-no-backslash-escapes'
 
 /**
  * Splits a SQL script into its statements the way the server's lexer would: a `;` inside a string, a quoted identifier or a
- * comment does not end one. Comments are dropped. `'…'` doubles its quote in both dialects; MySQL's also reads a backslash
- * as an escape, and PostgreSQL's does so only for an `E'…'` string. If a builder let a value out of its quotes, the count
+ * comment does not end one. Comments are dropped. `'…'` doubles its quote in every dialect; MySQL's also reads a backslash
+ * as an escape (unless the server runs with `NO_BACKSLASH_ESCAPES`: the `mysql-no-backslash-escapes` dialect, where a
+ * backslash is an ordinary character), and PostgreSQL's does so only for an `E'…'` string. If a builder let a value out of its quotes, the count
  * of statements, or the text of one, would show it.
  */
 export function splitSql(script: string, dialect: SqlDialect): string[] {

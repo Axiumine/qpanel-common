@@ -200,7 +200,7 @@ only for the output that never holds the password (`mongodb.mongosh-flags`, whic
 Escaping is the point of the module, and it is done per place the value lands: a URI percent-encodes user and password (also
 `! ' ( ) *`, which `encodeURIComponent` leaves bare); a shell command single-quotes (`'\''` for a quote); a JavaScript snippet uses
 `JSON.stringify` (plus U+2028 and U+2029); PostgreSQL doubles the quote of a literal (an `E'...'` string when there is a backslash)
-and the `"` of an identifier; MySQL doubles quote and backslash, and the backtick of an identifier; a libpq DSN single-quotes;
+and the `"` of an identifier; MySQL doubles quote and backslash (not the backslash when `params.noBackslashEscapes` is `true`), and the backtick of an identifier; a libpq DSN single-quotes;
 `redis-cli` gets a double-quoted word with `\xHH` for control characters. Tests run the shell outputs through `bash`, the JavaScript
 ones through a fake driver, the env blocks through `eval`, and the SQL ones through a statement splitter, with quotes, backslashes,
 `$`, backticks, spaces, `@:/?#%`, Unicode and line breaks in the user, the password and the database.
@@ -212,8 +212,15 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
   for a Redis `ACL SETUSER` whose user name, password or key prefix has whitespace, and for a MySQL privilege or a Redis rule the
   catalogue does not accept: it is counted in a comment and never put in the SQL.
 - `instance.params` keys that are read (a value of another type is ignored): `authSource` (MongoDB), `sslmode` (PostgreSQL;
-  `disable` for an instance without TLS and `require` for one with it, when absent), `db` (Redis index) and `charset` and
-  `collation` (MySQL).
+  `disable` for an instance without TLS and `require` for one with it, when absent), `db` (Redis index), `charset` and
+  `collation` (MySQL), and `noBackslashEscapes` (MySQL, boolean, default `false`).
+- `params.noBackslashEscapes: true` says the MySQL server runs with `NO_BACKSLASH_ESCAPES` in its `sql_mode`, which makes it read a
+  backslash in a string literal literally: the create script then stops doubling backslashes in the user name, the host pattern
+  and the password (a quote is still doubled). Only the boolean `true` counts, and no other output changes. Left `false` on such a
+  server, a password with a backslash is created with two.
+- ACLs are per node in Redis and are not replicated, so the create script of a `cluster` topology opens with a `#` comment that
+  says to run it on every node (replicas included), and that of a `sentinel` topology says to run it on the master and on every
+  replica. Other topologies have no such line, and neither has a script that refuses the ACL.
 - Redis `database` is an index when it is canonical digits (`0` to `99999`), and a key prefix otherwise: the ACL gets
   `~<prefix>:*`. A cluster has no index.
 

@@ -1,4 +1,5 @@
 import { isRedisAclRule } from '../catalogues/roles.mjs'
+import type { DbTopology } from '../db/schema.mjs'
 import {
   bareHost,
   consistsOf,
@@ -42,6 +43,20 @@ function keyPrefix(r: ResolvedConnection): string | null {
   return r.database !== null && !isDatabaseIndex(r.database) ? r.database : null
 }
 
+/**
+ * Redis keeps ACLs per node and does not replicate them, so the user has to be created on every node that can serve data,
+ * or a redirect (cluster) or a failover (Sentinel) lands on a node that refuses it. `null` where one server holds it all.
+ */
+function perNodeNote(topology: DbTopology): string | null {
+  if (topology === 'cluster') {
+    return '# ACLs are per node: run this on every node of the cluster, replicas included'
+  }
+
+  return topology === 'sentinel'
+    ? '# ACLs are per node: run this on the master and on every replica, or a failover promotes a node without the user'
+    : null
+}
+
 function aclScript(r: ResolvedConnection): string {
   const password = r.password ?? MASK
   const prefix = keyPrefix(r)
@@ -63,6 +78,7 @@ function aclScript(r: ResolvedConnection): string {
   ]
 
   return joinLines([
+    perNodeNote(r.topology),
     ['ACL', 'SETUSER', r.username, ...tail].map(redisToken).join(' '),
     refused === 0 ? null : `# not written, not one non-blank line (entries: ${String(refused)})`
   ])

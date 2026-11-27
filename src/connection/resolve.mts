@@ -84,6 +84,11 @@ export function textParam(params: Readonly<Record<string, unknown>>, key: string
   return typeof value === 'string' && value !== '' ? value : null
 }
 
+/** `true` only when `params[key]` is the boolean `true`: a missing key, `false` and a value of another type are all `false`. */
+export function flagParam(params: Readonly<Record<string, unknown>>, key: string): boolean {
+  return Object.is(params[key], true)
+}
+
 /**
  * The node a single-host output names: the one with the lowest position. `resolveConnection` refuses an instance with no
  * nodes (a MongoDB DNS seed list apart, and that is a MongoDB-only case), so the throw is for a `ResolvedConnection`

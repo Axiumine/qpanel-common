@@ -74,11 +74,15 @@ export function pgIdentifier(value: string): string {
 }
 
 /**
- * A MySQL string literal, with `'` doubled and `\` doubled: MySQL reads a backslash as an escape unless `sql_mode` has
- * `NO_BACKSLASH_ESCAPES`, and an unescaped trailing backslash would swallow the closing quote.
+ * A MySQL string literal, with `'` doubled. Unless the server runs with `NO_BACKSLASH_ESCAPES` in its `sql_mode`, `\` is an
+ * escape character, so it is doubled too: an unescaped trailing backslash would swallow the closing quote. With
+ * `noBackslashEscapes` the server reads `\` literally, a doubled one would be two backslashes, and it is left as it is.
+ * No default: a call that forgets the setting writes a literal the other kind of server reads wrongly.
  */
-export function mysqlLiteral(value: string): string {
-  return `'${value.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`
+export function mysqlLiteral(value: string, noBackslashEscapes: boolean): string {
+  const quoted = value.replaceAll("'", "''")
+
+  return `'${noBackslashEscapes ? quoted : quoted.replaceAll('\\', '\\\\')}'`
 }
 
 /** A MySQL identifier: backtick-quoted, with each backtick doubled. */

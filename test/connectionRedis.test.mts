@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { buildConnectionOutputs } from '../src/connection/outputs.mts'
 import { MASK } from '../src/connection/types.mts'
+import type { DbTopology } from '../src/db/schema.mts'
 import {
   connectionInput,
   HOSTILE_TEXTS,
@@ -44,6 +45,11 @@ const SENTINEL = connectionInput('redis', {
 })
 
 const ACL = 'ACL SETUSER app on >xS3cret-Pw ~cache:* +@all -@dangerous'
+
+// ACLs are per node and are not replicated: a cluster and a Sentinel setup say so at the head of the create script.
+const CLUSTER_NOTE = '# ACLs are per node: run this on every node of the cluster, replicas included'
+const SENTINEL_NOTE =
+  '# ACLs are per node: run this on the master and on every replica, or a failover promotes a node without the user'
 
 const STANDALONE_GOLDEN: OutputRow[] = [
   ['redis.uri', 'uri', 'text', 'Connection string', 'redis://app:xS3cret-Pw@db1.example.test:6379/0', true],
@@ -131,7 +137,7 @@ const CLUSTER_GOLDEN: OutputRow[] = [
     ].join('\n'),
     true
   ],
-  ['redis.create', 'script', 'redis', 'Create script (redis-cli)', ACL, true]
+  ['redis.create', 'script', 'redis', 'Create script (redis-cli)', `${CLUSTER_NOTE}\n${ACL}`, true]
 ]
 
 const SENTINEL_GOLDEN: OutputRow[] = [
@@ -153,7 +159,14 @@ const SENTINEL_GOLDEN: OutputRow[] = [
     ].join('\n'),
     true
   ],
-  ['redis.create', 'script', 'redis', 'Create script (redis-cli)', 'ACL SETUSER app on >xS3cret-Pw +@read', true]
+  [
+    'redis.create',
+    'script',
+    'redis',
+    'Create script (redis-cli)',
+    `${SENTINEL_NOTE}\nACL SETUSER app on >xS3cret-Pw +@read`,
+    true
+  ]
 ]
 
 function build(overrides: Parameters<typeof connectionInput>[1]): ReturnType<typeof buildConnectionOutputs> {
@@ -291,7 +304,7 @@ describe('Redis outputs: the database index and the key prefix', () => {
 
     expect(outputById(outputs, 'redis.uri').text).toBe('redis://app:xS3cret-Pw@db1.example.test:6379')
     expect(outputById(outputs, 'redis.cli').text).not.toContain(' -n ')
-    expect(outputById(outputs, 'redis.create').text).toBe('ACL SETUSER app on >xS3cret-Pw')
+    expect(outputById(outputs, 'redis.create').text).toBe(`${CLUSTER_NOTE}\nACL SETUSER app on >xS3cret-Pw`)
   })
 
   it('ends the key prefix with : once, and escapes the glob characters of the prefix', () => {
@@ -374,6 +387,69 @@ describe('Redis outputs: the ACL script', () => {
   it('does not look at the password for whitespace when it is not revealed, as the mask has none', () => {
     expect(acl({ password: null, database: null })).toBe(`ACL SETUSER app on >${MASK}`)
   })
+})
+
+describe('Redis outputs: the ACL is per node', () => {
+  const create = (overrides: Parameters<typeof connectionInput>[1]): string => outputById(build(overrides), 'redis.create').text
+  const topology = (value: DbTopology): Parameters<typeof connectionInput>[1] => ({ instance: { topology: value } })
+
+  it('starts the create script of a cluster with a comment that says to run it on every node', () => {
+    expect(create({ ...topology('cluster'), database: null, user: { roles: ['+get'] } })).toBe(
+      `${CLUSTER_NOTE}\nACL SETUSER app on >xS3cret-Pw +get`
+    )
+  })
+
+  it('starts the create script of a Sentinel setup with a comment that says to run it on the master and on every replica', () => {
+    expect(create({ ...topology('sentinel'), database: null, user: { roles: ['+get'] } })).toBe(
+      `${SENTINEL_NOTE}\nACL SETUSER app on >xS3cret-Pw +get`
+    )
+  })
+
+  it.each(['standalone', 'replica_set', 'sharded'] as const)(
+    'adds no note for a %s topology, where one server holds the data',
+    (value) => {
+      expect(create({ ...topology(value), database: null, user: { roles: ['+get'] } })).toBe(
+        'ACL SETUSER app on >xS3cret-Pw +get'
+      )
+    }
+  )
+
+  it('keeps the note when the password is not revealed, and keeps the entries comment after the command', () => {
+    expect(create({ ...topology('cluster'), database: null, password: null, user: { roles: ['+get', '   '] } })).toBe(
+      `${CLUSTER_NOTE}\nACL SETUSER app on >${MASK} +get\n# not written, not one non-blank line (entries: 1)`
+    )
+  })
+
+  it('writes the note only with a command to apply: a script that refuses the ACL has no note', () => {
+    for (const value of ['cluster', 'sentinel'] as const) {
+      expect(create({ ...topology(value), user: { username: 'a b', roles: ['+get'] } })).toBe(
+        '# ACL SETUSER is not written: a user name, password or key prefix with whitespace cannot be set through it'
+      )
+    }
+  })
+
+  it.each(HOSTILE_TEXTS.map((text) => [JSON.stringify(text), text] as const))(
+    'puts no user text in the note, and writes the same command as a standalone server: %s',
+    (_label, text) => {
+      const hostile = { database: text, user: { username: text, roles: ['+get'] }, password: text }
+      const standalone = create(hostile)
+
+      for (const [value, note] of [
+        ['cluster', CLUSTER_NOTE],
+        ['sentinel', SENTINEL_NOTE]
+      ] as const) {
+        const [first, ...rest] = create({ ...topology(value), ...hostile }).split('\n')
+
+        if (/\s/.test(text)) {
+          expect(rest).toEqual([])
+          expect(first).toBe(standalone)
+        } else {
+          expect(first).toBe(note)
+          expect(rest.join('\n')).toBe(standalone)
+        }
+      }
+    }
+  )
 })
 
 describe('Redis outputs: the driver snippets', () => {

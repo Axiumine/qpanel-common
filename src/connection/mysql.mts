@@ -14,7 +14,7 @@ import {
   uriSecret
 } from './escape.mjs'
 import { output } from './output.mjs'
-import { primaryNode, type ResolvedConnection, textParam } from './resolve.mjs'
+import { flagParam, primaryNode, type ResolvedConnection, textParam } from './resolve.mjs'
 import { type ConnectionOutput, MASK } from './types.mjs'
 
 const DEFAULT_CHARSET = 'utf8mb4'
@@ -31,7 +31,10 @@ function nameParam(r: ResolvedConnection, key: string): string | null {
 function createScript(r: ResolvedConnection): string {
   const charset = nameParam(r, 'charset') ?? DEFAULT_CHARSET
   const collation = nameParam(r, 'collation') ?? (charset === DEFAULT_CHARSET ? DEFAULT_UTF8MB4_COLLATION : null)
-  const account = `${mysqlLiteral(r.username)}@${mysqlLiteral(r.hostPattern ?? DEFAULT_HOST_PATTERN)}`
+  // The server reads a backslash in a string literal literally under `NO_BACKSLASH_ESCAPES`, as an escape otherwise.
+  const noBackslashEscapes = flagParam(r.params, 'noBackslashEscapes')
+  const literal = (value: string): string => mysqlLiteral(value, noBackslashEscapes)
+  const account = `${literal(r.username)}@${literal(r.hostPattern ?? DEFAULT_HOST_PATTERN)}`
   const known = [...new Set(r.roles.filter((role) => (MYSQL_PRIVILEGES as readonly string[]).includes(role)))]
   const globalOnly = known.filter((privilege) => (MYSQL_GLOBAL_PRIVILEGES as readonly string[]).includes(privilege))
   const scoped = known.filter((privilege) => !globalOnly.includes(privilege))
@@ -44,7 +47,7 @@ function createScript(r: ResolvedConnection): string {
     r.database === null
       ? null
       : `CREATE DATABASE ${mysqlIdentifier(r.database)} CHARACTER SET ${charset}${collation === null ? '' : ` COLLATE ${collation}`};`,
-    `CREATE USER ${account} IDENTIFIED BY ${mysqlLiteral(r.password ?? MASK)};`,
+    `CREATE USER ${account} IDENTIFIED BY ${literal(r.password ?? MASK)};`,
     r.database === null || scoped.length === 0
       ? null
       : `GRANT ${scoped.join(', ')} ON ${mysqlIdentifier(r.database)}.* TO ${account};`,

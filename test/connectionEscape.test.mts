@@ -193,21 +193,48 @@ describe('pgLiteral', () => {
 
 describe('mysqlLiteral', () => {
   it('doubles the single quote and the backslash', () => {
-    expect(mysqlLiteral('abc')).toBe("'abc'")
-    expect(mysqlLiteral("it's")).toBe("'it''s'")
-    expect(mysqlLiteral('a\\b')).toBe("'a\\\\b'")
-    expect(mysqlLiteral('trailing\\')).toBe("'trailing\\\\'")
-    expect(mysqlLiteral("\\'")).toBe("'\\\\'''")
-    expect(mysqlLiteral('')).toBe("''")
+    expect(mysqlLiteral('abc', false)).toBe("'abc'")
+    expect(mysqlLiteral("it's", false)).toBe("'it''s'")
+    expect(mysqlLiteral('a\\b', false)).toBe("'a\\\\b'")
+    expect(mysqlLiteral('trailing\\', false)).toBe("'trailing\\\\'")
+    expect(mysqlLiteral("\\'", false)).toBe("'\\\\'''")
+    expect(mysqlLiteral('', false)).toBe("''")
+  })
+
+  it('leaves the backslash as it is under NO_BACKSLASH_ESCAPES, where the server reads it literally, and doubles the quote', () => {
+    expect(mysqlLiteral('abc', true)).toBe("'abc'")
+    expect(mysqlLiteral("it's", true)).toBe("'it''s'")
+    expect(mysqlLiteral('a\\b', true)).toBe("'a\\b'")
+    expect(mysqlLiteral('trailing\\', true)).toBe("'trailing\\'")
+    expect(mysqlLiteral("\\'", true)).toBe("'\\'''")
+    expect(mysqlLiteral('', true)).toBe("''")
   })
 
   it.each(HOSTILE_TEXTS.map((text) => [JSON.stringify(text), text] as const))(
     'is one literal that decodes to the same text: %s',
     (_label, text) => {
-      expect(decodeSqlLiteral(mysqlLiteral(text), 'mysql')).toBe(text)
-      expect(splitSql(`SELECT ${mysqlLiteral(text)};`, 'mysql')).toEqual([`SELECT ${mysqlLiteral(text)}`])
+      expect(decodeSqlLiteral(mysqlLiteral(text, false), 'mysql')).toBe(text)
+      expect(splitSql(`SELECT ${mysqlLiteral(text, false)};`, 'mysql')).toEqual([`SELECT ${mysqlLiteral(text, false)}`])
     }
   )
+
+  it.each(HOSTILE_TEXTS.map((text) => [JSON.stringify(text), text] as const))(
+    'is one literal that decodes to the same text under NO_BACKSLASH_ESCAPES: %s',
+    (_label, text) => {
+      expect(decodeSqlLiteral(mysqlLiteral(text, true), 'mysql-no-backslash-escapes')).toBe(text)
+      expect(splitSql(`SELECT ${mysqlLiteral(text, true)};`, 'mysql-no-backslash-escapes')).toEqual([
+        `SELECT ${mysqlLiteral(text, true)}`
+      ])
+    }
+  )
+
+  it('is the wrong literal for the other kind of server: each setting is only right for its own', () => {
+    // Without the doubling, a server that reads a backslash as an escape lets a trailing one swallow the closing quote.
+    expect(() => splitSql(`SELECT ${mysqlLiteral('trailing\\', true)};`, 'mysql')).toThrow('unterminated quote')
+    expect(decodeSqlLiteral(mysqlLiteral('a\\b', true), 'mysql')).not.toBe('a\\b')
+    // With it, a server that reads a backslash literally keeps both.
+    expect(decodeSqlLiteral(mysqlLiteral('a\\b', false), 'mysql-no-backslash-escapes')).toBe('a\\\\b')
+  })
 })
 
 describe('pgIdentifier and mysqlIdentifier', () => {

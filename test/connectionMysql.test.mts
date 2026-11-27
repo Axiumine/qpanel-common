@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { MYSQL_GLOBAL_PRIVILEGES, MYSQL_PRIVILEGES } from '../src/catalogues/roles.mts'
 import { buildConnectionOutputs } from '../src/connection/outputs.mts'
-import { MASK } from '../src/connection/types.mts'
+import { type InstanceDescription, MASK } from '../src/connection/types.mts'
 import {
   connectionInput,
   decodeSqlIdentifier,
@@ -249,6 +249,58 @@ describe('MySQL outputs: the create script', () => {
   })
 })
 
+describe('MySQL outputs: the noBackslashEscapes setting', () => {
+  const noBackslashEscapes = (value: unknown): Partial<InstanceDescription> => ({
+    params: { noBackslashEscapes: value }
+  })
+  const script = (overrides: Parameters<typeof connectionInput>[1]): string => outputById(build(overrides), 'mysql.create').text
+  const hostile = { database: null, user: { username: 'a\\b', hostPattern: 'h\\', roles: [] }, password: 'xa\\b\\' }
+
+  it('stops doubling the backslash in every string literal of the create script when it is true', () => {
+    expect(script({ ...hostile, instance: noBackslashEscapes(true) })).toBe("CREATE USER 'a\\b'@'h\\' IDENTIFIED BY 'xa\\b\\';")
+    expect(script({ ...hostile, instance: noBackslashEscapes(false) })).toBe(
+      "CREATE USER 'a\\\\b'@'h\\\\' IDENTIFIED BY 'xa\\\\b\\\\';"
+    )
+  })
+
+  it('still doubles the single quote when it is true', () => {
+    expect(script({ database: null, user: { username: "it's", roles: [] }, instance: noBackslashEscapes(true) })).toBe(
+      "CREATE USER 'it''s'@'%' IDENTIFIED BY 'xS3cret-Pw';"
+    )
+  })
+
+  it('defaults to false: no param, and a param that is not the boolean true, double the backslash', () => {
+    const doubled = "CREATE USER 'a\\\\b'@'h\\\\' IDENTIFIED BY 'xa\\\\b\\\\';"
+
+    expect(script(hostile)).toBe(doubled)
+    for (const value of ['true', 'TRUE', 1, 'yes', null, undefined, [], {}, ['true']]) {
+      expect(script({ ...hostile, instance: noBackslashEscapes(value) }), JSON.stringify(value)).toBe(doubled)
+    }
+  })
+
+  it('changes nothing else: every other output is the same with the setting on or off, and the database keeps its backticks', () => {
+    const base = { user: { hostPattern: 'h\\', roles: ['SELECT'] }, password: 'xa\\b\\' }
+    const off = rows(build({ ...base, instance: noBackslashEscapes(false) }))
+    const on = rows(build({ ...base, instance: noBackslashEscapes(true) }))
+
+    expect(on.filter((row) => row[0] !== 'mysql.create')).toEqual(off.filter((row) => row[0] !== 'mysql.create'))
+    expect(on.map((row) => row[0])).toEqual(off.map((row) => row[0]))
+    expect(on.find((row) => row[0] === 'mysql.create')?.[4]).toBe(
+      [
+        'CREATE DATABASE `shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;',
+        "CREATE USER 'app'@'h\\' IDENTIFIED BY 'xa\\b\\';",
+        "GRANT SELECT ON `shop`.* TO 'app'@'h\\';"
+      ].join('\n')
+    )
+  })
+
+  it('writes the mask as it is in both modes', () => {
+    expect(script({ database: null, password: null, instance: noBackslashEscapes(true) })).toBe(
+      `CREATE USER 'app'@'%' IDENTIFIED BY '${MASK}';`
+    )
+  })
+})
+
 describe('MySQL outputs: the character set and the collation', () => {
   const first = (overrides: Parameters<typeof connectionInput>[1]): string =>
     outputById(build(overrides), 'mysql.create').text.split('\n')[0] as string
@@ -298,88 +350,94 @@ describe('MySQL outputs: the character set and the collation', () => {
   })
 })
 
-describe('MySQL outputs: hostile text in the user, the host pattern, the password and the database', () => {
-  it.each(HOSTILE_TEXTS.map((text) => [JSON.stringify(text), text] as const))(
-    'is carried exactly, in every place: %s',
-    async (_label, text) => {
-      const outputs = buildConnectionOutputs(
-        connectionInput('mysql', {
-          instance: { tls: false },
-          database: text,
-          user: { username: text, hostPattern: text, roles: ['SELECT', 'RELOAD', text + 'x'] },
-          password: text
-        })
-      )
-      const uri = outputById(outputs, 'mysql.uri').text
-      const parts = /^mysql:\/\/([^:@/]*):([^@/]*)@db1\.example\.test:3306\/([^?]*)$/.exec(uri)
+describe.each([
+  { mode: 'backslash escapes (the default)', noBackslashEscapes: false, dialect: 'mysql' },
+  { mode: 'NO_BACKSLASH_ESCAPES', noBackslashEscapes: true, dialect: 'mysql-no-backslash-escapes' }
+] as const)(
+  'MySQL outputs: hostile text in the user, the host pattern, the password and the database, $mode',
+  ({ noBackslashEscapes, dialect }) => {
+    it.each(HOSTILE_TEXTS.map((text) => [JSON.stringify(text), text] as const))(
+      'is carried exactly, in every place: %s',
+      async (_label, text) => {
+        const outputs = buildConnectionOutputs(
+          connectionInput('mysql', {
+            instance: { tls: false, params: { noBackslashEscapes } },
+            database: text,
+            user: { username: text, hostPattern: text, roles: ['SELECT', 'RELOAD', text + 'x'] },
+            password: text
+          })
+        )
+        const uri = outputById(outputs, 'mysql.uri').text
+        const parts = /^mysql:\/\/([^:@/]*):([^@/]*)@db1\.example\.test:3306\/([^?]*)$/.exec(uri)
 
-      // The URI, and the JDBC URL after it: user, password and database decode to the text, and nothing else got in.
-      expect(parts?.slice(1).map((part) => decodeURIComponent(part))).toEqual([text, text, text])
-      expect(uri).toMatch(/^[A-Za-z0-9\-_.~%:/@]*$/)
+        // The URI, and the JDBC URL after it: user, password and database decode to the text, and nothing else got in.
+        expect(parts?.slice(1).map((part) => decodeURIComponent(part))).toEqual([text, text, text])
+        expect(uri).toMatch(/^[A-Za-z0-9\-_.~%:/@]*$/)
 
-      const jdbc = /^jdbc:mysql:\/\/db1\.example\.test:3306\/([^?]*)\?user=([^&]*)&password=([^&]*)$/.exec(
-        outputById(outputs, 'mysql.jdbc').text
-      )
+        const jdbc = /^jdbc:mysql:\/\/db1\.example\.test:3306\/([^?]*)\?user=([^&]*)&password=([^&]*)$/.exec(
+          outputById(outputs, 'mysql.jdbc').text
+        )
 
-      expect(jdbc?.slice(1).map((part) => decodeURIComponent(part))).toEqual([text, text, text])
+        expect(jdbc?.slice(1).map((part) => decodeURIComponent(part))).toEqual([text, text, text])
 
-      // The mysql command: the shell hands the program exactly the text.
-      expect(shellCall(`${outputById(outputs, 'mysql.cli').text}`, 'mysql').args).toEqual([
-        '-h',
-        'db1.example.test',
-        '-P',
-        '3306',
-        '-u',
-        text,
-        `--password=${text}`,
-        '-D',
-        text
-      ])
+        // The mysql command: the shell hands the program exactly the text.
+        expect(shellCall(`${outputById(outputs, 'mysql.cli').text}`, 'mysql').args).toEqual([
+          '-h',
+          'db1.example.test',
+          '-P',
+          '3306',
+          '-u',
+          text,
+          `--password=${text}`,
+          '-D',
+          text
+        ])
 
-      // The snippet builds the pool with exactly the text.
-      const pools: Record<string, unknown>[] = []
+        // The snippet builds the pool with exactly the text.
+        const pools: Record<string, unknown>[] = []
 
-      await runSnippet(outputById(outputs, 'mysql.mysql2').text, {
-        mysql: {
-          createPool: (options: Record<string, unknown>) => {
-            pools.push(options)
+        await runSnippet(outputById(outputs, 'mysql.mysql2').text, {
+          mysql: {
+            createPool: (options: Record<string, unknown>) => {
+              pools.push(options)
+            }
           }
-        }
-      })
-      expect(pools).toEqual([
-        { host: 'db1.example.test', port: 3306, user: text, password: text, database: text, charset: 'utf8mb4' }
-      ])
+        })
+        expect(pools).toEqual([
+          { host: 'db1.example.test', port: 3306, user: text, password: text, database: text, charset: 'utf8mb4' }
+        ])
 
-      // The env blocks: a value an env file can carry is set to exactly the text, and one it cannot is not set.
-      const writable = !text.includes("'") && !text.includes('\n') && !text.includes('\r')
+        // The env blocks: a value an env file can carry is set to exactly the text, and one it cannot is not set.
+        const writable = !text.includes("'") && !text.includes('\n') && !text.includes('\r')
 
-      expect(envVariables(outputById(outputs, 'mysql.env').text, ['MYSQL_DATABASE', 'MYSQL_USER', 'MYSQL_PASSWORD'])).toEqual(
-        writable ? { MYSQL_DATABASE: text, MYSQL_USER: text, MYSQL_PASSWORD: text } : {}
-      )
-      expect(envVariables(outputById(outputs, 'mysql.env-uri').text, ['DATABASE_URL'])).toEqual({ DATABASE_URL: uri })
+        expect(envVariables(outputById(outputs, 'mysql.env').text, ['MYSQL_DATABASE', 'MYSQL_USER', 'MYSQL_PASSWORD'])).toEqual(
+          writable ? { MYSQL_DATABASE: text, MYSQL_USER: text, MYSQL_PASSWORD: text } : {}
+        )
+        expect(envVariables(outputById(outputs, 'mysql.env-uri').text, ['DATABASE_URL'])).toEqual({ DATABASE_URL: uri })
 
-      // The create script is five statements however hostile the text; each decodes to the text, and the unknown privilege is not in it.
-      const created = outputById(outputs, 'mysql.create').text
-      const statements = splitSql(created, 'mysql')
-      const identifier = '(`(?:[^`]|``)*`)'
-      const literal = "('(?:[^'\\\\]|''|\\\\[^])*')"
-      const createDatabase = new RegExp(`^CREATE DATABASE ${identifier} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci$`).exec(
-        statements[0] ?? ''
-      )
-      const createUser = new RegExp(`^CREATE USER ${literal}@${literal} IDENTIFIED BY ${literal}$`).exec(statements[1] ?? '')
-      const grantDatabase = new RegExp(`^GRANT SELECT ON ${identifier}\\.\\* TO ${literal}@${literal}$`).exec(
-        statements[2] ?? ''
-      )
-      const grantServer = new RegExp(`^GRANT RELOAD ON \\*\\.\\* TO ${literal}@${literal}$`).exec(statements[3] ?? '')
+        // The create script is five statements however hostile the text; each decodes to the text, and the unknown privilege is not in it.
+        const created = outputById(outputs, 'mysql.create').text
+        const statements = splitSql(created, dialect)
+        const identifier = '(`(?:[^`]|``)*`)'
+        const literal = noBackslashEscapes ? "('(?:[^']|'')*')" : "('(?:[^'\\\\]|''|\\\\[^])*')"
+        const createDatabase = new RegExp(
+          `^CREATE DATABASE ${identifier} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci$`
+        ).exec(statements[0] ?? '')
+        const createUser = new RegExp(`^CREATE USER ${literal}@${literal} IDENTIFIED BY ${literal}$`).exec(statements[1] ?? '')
+        const grantDatabase = new RegExp(`^GRANT SELECT ON ${identifier}\\.\\* TO ${literal}@${literal}$`).exec(
+          statements[2] ?? ''
+        )
+        const grantServer = new RegExp(`^GRANT RELOAD ON \\*\\.\\* TO ${literal}@${literal}$`).exec(statements[3] ?? '')
 
-      expect(statements).toHaveLength(4)
-      expect(decodeSqlIdentifier(createDatabase?.[1] as string)).toBe(text)
-      expect(createUser?.slice(1).map((value) => decodeSqlLiteral(value, 'mysql'))).toEqual([text, text, text])
-      expect(decodeSqlIdentifier(grantDatabase?.[1] as string)).toBe(text)
-      expect(grantDatabase?.slice(2).map((value) => decodeSqlLiteral(value, 'mysql'))).toEqual([text, text])
-      expect(grantServer?.slice(1).map((value) => decodeSqlLiteral(value, 'mysql'))).toEqual([text, text])
-      expect(created).toContain('-- not written, not a known MySQL privilege (entries: 1)')
-      expect(created).not.toContain(text + 'x')
-    }
-  )
-})
+        expect(statements).toHaveLength(4)
+        expect(decodeSqlIdentifier(createDatabase?.[1] as string)).toBe(text)
+        expect(createUser?.slice(1).map((value) => decodeSqlLiteral(value, dialect))).toEqual([text, text, text])
+        expect(decodeSqlIdentifier(grantDatabase?.[1] as string)).toBe(text)
+        expect(grantDatabase?.slice(2).map((value) => decodeSqlLiteral(value, dialect))).toEqual([text, text])
+        expect(grantServer?.slice(1).map((value) => decodeSqlLiteral(value, dialect))).toEqual([text, text])
+        expect(created).toContain('-- not written, not a known MySQL privilege (entries: 1)')
+        expect(created).not.toContain(text + 'x')
+      }
+    )
+  }
+)
