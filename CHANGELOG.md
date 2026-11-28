@@ -8,6 +8,12 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+### Added
+
+- **`observability/sentry`, a new `exports` entry: `buildSentryOptions` and `scrubSentryEvent`.** The one Sentry configuration and event scrubber of the four services, replacing the minimal copy of `qpanel-admin-authenticated-authorization`. It imports nothing from `@sentry/*` (the types are structural, so no dependency is added) and reads no environment variable.
+  - `buildSentryOptions({ dsn, environment }, Sentry.httpIntegration)` answers `undefined` while the DSN is empty; otherwise the options of `Sentry.init`: every `dataCollection` category off (the GraphQL document and the source context lines included), `enableLogs` and `enableMetrics` off (neither passes through `beforeSend`), no incoming request body, no `sendDefaultPii`, no TLS option, `scrubSentryEvent` as `beforeSend` and `beforeSendTransaction`, and the environment `unknown` when none is given.
+  - `scrubSentryEvent(event)` answers a scrubbed **copy**, or `null` (the SDK drops the event) when it cannot scrub it. It removes, at any depth, the keys that carry a password, a token, a cookie, an authorization header, a secret or plaintext, key material, a database or Redis URL, the mail credentials, the client's address or agent, a query string, the request or the user; takes URL credentials, query strings, `access:` / `refresh:` tokens, bearer headers and `token=` values out of every string; and empties console breadcrumbs. Cycles and repeated objects become `[Repeated]`; binary data, functions and anything deeper than 32 levels become `[Filtered]`. The SDK's `sdkProcessingMetadata` is handed back unread except `dynamicSamplingContext`, which is sent in the envelope header (with the transaction name) and is scrubbed.
+
 ## [0.3.0] - 2026-11-28
 
 Released as the tag `v0.3.0`, staged and approved by the release bot (ADR-021).

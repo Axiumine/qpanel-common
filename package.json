@@ -75,6 +75,10 @@
       "types": "./dist/encryption/secretCipher.d.mts",
       "import": "./dist/encryption/secretCipher.mjs"
     },
+    "./observability/sentry": {
+      "types": "./dist/observability/sentry.d.mts",
+      "import": "./dist/observability/sentry.mjs"
+    },
     "./session/digest": {
       "types": "./dist/session/digest.d.mts",
       "import": "./dist/session/digest.mjs"

@@ -26,6 +26,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@thedoctorweb_agency/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
+| `@thedoctorweb_agency/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`) and `scrubSentryEvent`: error reporting with the secrets taken out |
 | `@thedoctorweb_agency/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
 | `@thedoctorweb_agency/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
 | `@thedoctorweb_agency/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
@@ -212,6 +213,48 @@ rule or a sentence here is a change of behaviour for every consumer.
   upper-case letters, digits and anything else; not containing the name part of `email` (the part before the `@`, when it has four
   characters or more), whatever the case. `email` is the normalized address.
 - Browser-safe (ADR-010): no `node:` import, no Node global. The byte length is read with `TextEncoder`.
+
+## Error reporting (Sentry)
+
+The one Sentry configuration of the four services. A service owns the SDK (`@sentry/node`) and reads its own environment; this
+module imports nothing from it and reads no variable.
+
+```ts
+import * as Sentry from '@sentry/node'
+import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
+
+// instrument.mts, loaded with `node --import`, before any module the SDK wraps.
+const options = buildSentryOptions(
+  { dsn: process.env['DSN'], environment: process.env['NODE_ENV'] },
+  Sentry.httpIntegration
+)
+
+if (options !== undefined) Sentry.init(options)
+```
+
+- `buildSentryOptions(config, httpIntegration)` answers `undefined` while `dsn` is empty or absent: nothing is initialised.
+  Otherwise: every `dataCollection` category off (the GraphQL document and the source context lines included), logs and metrics
+  off (they do not pass through `beforeSend`), no incoming request body, no `sendDefaultPii`, no TLS option (a collector behind a
+  private CA: `NODE_EXTRA_CA_CERTS`), `environment` `unknown` when none is given.
+- `scrubSentryEvent(event)` is wired as `beforeSend` and `beforeSendTransaction`. It answers a **copy**, never changing its
+  argument, or `null`, which makes the SDK drop the event, if anything throws while it reads it.
+- **Keys removed, at any depth**, compared lower-case and without `-` and `_`: whole names (`request`, `user`, `headers`,
+  `body`, `query`, `variables`, `arguments`, `vars`, `key`, `keys`, `kek`, `dek`, `dsn`, the client address under its field,
+  header and attribute names, the query, fragment and GraphQL span attributes), the `http.request.header.`,
+  `http.response.header.` and `graphql.variables.` prefixes, and any name containing `password`, `passwd`, `passphrase`,
+  `secret`, `plaintext`, `token`, `cookie`, `authorization`, `credential`, `apikey`, `socketlabs`, `masterkey`, `keygrip`,
+  `datakey`, `wrappeddek`, `ciphertext`, `databaseurl`, `migratorurl`, `redisurl`, `connectionstring`, `connectionurl`,
+  `connectionuri`, `useragent`, `forwardedfor` or `querystring`. So `hasSecret` and `secretId` go too.
+- **Every string** loses the credentials of URLs (database and Redis URLs up to the last `@`, so a password that is not
+  percent-encoded goes whole), the query strings and fragments of URLs and paths, `access:` / `refresh:` tokens, bearer headers
+  and the values of `token=`, `password=` and `secret=` pairs. `url`, `url.full`, `http.url`, `http.target` and `referer`
+  attributes are cut at the first `?` or `#`.
+- **Console breadcrumbs** keep their category, level and time and lose their message and data.
+- A cycle or an object referenced twice becomes `[Repeated]`; binary data, functions and objects deeper than 32 levels become
+  `[Filtered]`. `sdkProcessingMetadata` is passed through unread, since the SDK deletes it before it sends, except its
+  `dynamicSamplingContext`, which goes out in the envelope header and is scrubbed.
+- ⚠️ **A credential with no name and no shape is not recognised**: a bare one-shot token or password written into the text of an
+  error message goes out. Errors carry fixed messages; keep it so.
 
 ## Role catalogues
 

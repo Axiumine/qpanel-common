@@ -23,6 +23,7 @@ type Keyspace = typeof import('../../src/session/keyspace.mts')
 type Keygrip = typeof import('../../src/session/keygrip.mts')
 type Revoke = typeof import('../../src/session/revoke.mts')
 type Errors = typeof import('../../src/session/errors.mts')
+type Sentry = typeof import('../../src/observability/sentry.mts')
 
 const loadCredentials = async (): Promise<Credentials> =>
   (await import(pathToFileURL(join(root, 'dist/auth/credentials.mjs')).href)) as Credentials
@@ -50,6 +51,19 @@ const loadRevoke = async (): Promise<Revoke> =>
   (await import(pathToFileURL(join(root, 'dist/session/revoke.mjs')).href)) as Revoke
 const loadErrors = async (): Promise<Errors> =>
   (await import(pathToFileURL(join(root, 'dist/session/errors.mjs')).href)) as Errors
+
+const loadSentry = async (): Promise<Sentry> =>
+  (await import(pathToFileURL(join(root, 'dist/observability/sentry.mjs')).href)) as Sentry
+
+describe('dist smoke: observability', () => {
+  it('builds options whose hooks scrub an event, through the built file only', async () => {
+    const { buildSentryOptions } = await loadSentry()
+    const options = buildSentryOptions({ dsn: 'https://public@collector.example/1' }, (http) => http)
+    const event = { message: 'at postgres://app:fake-pw@db.test/x', extra: { password: 'fake' } }
+
+    expect(options?.beforeSend(event)).toStrictEqual({ message: 'at postgres://[Filtered]@db.test/x', extra: {} })
+  })
+})
 
 describe('dist smoke: encryption', () => {
   it('encrypts, rotates and decrypts through the built files only', async () => {

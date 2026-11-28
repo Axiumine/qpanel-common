@@ -12,7 +12,7 @@ traps of this repo. The reference project is the blueprint's `BEs/marketplace-co
 | why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
 | what changed in each release | [`CHANGELOG.md`](./CHANGELOG.md) |
 
-Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/auth/` (the email and password rules), `src/catalogues/` (role catalogues), `src/connection/` (connection strings and create scripts) and `src/session/` (Redis-backed sessions, tokens, rate limits, the Keygrip key set).
+Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/auth/` (the email and password rules), `src/catalogues/` (role catalogues), `src/connection/` (connection strings and create scripts) `src/session/` (Redis-backed sessions, tokens, rate limits, the Keygrip key set) and `src/observability/` (the services' Sentry options and event scrubber).
 
 ## Hard rules
 

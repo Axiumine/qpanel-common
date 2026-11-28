@@ -69,6 +69,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'encryptSecret',
     'rewrapSecret'
   ],
+  './observability/sentry': ['buildSentryOptions', 'scrubSentryEvent'],
   './session/digest': ['constantTimeEquals', 'hashSessionToken', 'sha256Hex'],
   './session/errors': [
     'KEYGRIP_ERROR_MESSAGES',
@@ -279,6 +280,7 @@ describe('the built package', () => {
     expect(run('@thedoctorweb_agency/qpanel-common/connection/outputs')).toBe(PUBLIC_API['./connection/outputs']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/connection/types')).toBe(PUBLIC_API['./connection/types']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/connection/escape')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED')
+    expect(run('@thedoctorweb_agency/qpanel-common/observability/sentry')).toBe(PUBLIC_API['./observability/sentry']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/db/createDatabase')).toBe(PUBLIC_API['./db/createDatabase']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/db/schema')).toBe(PUBLIC_API['./db/schema']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/encryption/secretCipher')).toBe(
