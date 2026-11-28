@@ -43,6 +43,10 @@
     "CHANGELOG.md"
   ],
   "exports": {
+    "./auth/credentials": {
+      "types": "./dist/auth/credentials.d.mts",
+      "import": "./dist/auth/credentials.mjs"
+    },
     "./catalogues/roles": {
       "types": "./dist/catalogues/roles.d.mts",
       "import": "./dist/catalogues/roles.mjs"

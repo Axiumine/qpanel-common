@@ -36,6 +36,12 @@ export interface RateLimitPolicy {
  * - `revealSecret`: `revealSecret` calls per admin per minute (docs/security.md: about 30).
  * - `setup`: first-run `setupAdmin` attempts per client address.
  * - `emailChange`: email-change requests per admin per hour: each one sends two mails.
+ * - `passwordChange`: `changePassword` attempts per admin per hour, counted before the password is looked at, so a refused caller
+ *   costs one Redis `INCR` and no bcrypt. A session that stole the admin's access token gets ten guesses at the current password
+ *   an hour, not the fifty of a login.
+ * - `emailConfirm`: `confirmEmailChange` attempts per client address per hour. The token is 256 bits, so the limit is not what
+ *   keeps a guess from succeeding: it keeps an address from hashing and looking up tokens for ever. The bucket `email-confirm`
+ *   is no prefix of `email-change`, nor the other way round.
  */
 export const RATE_LIMITS = {
   loginIp: { bucket: 'login:ip', limit: 20, windowSeconds: 900 },
@@ -44,7 +50,9 @@ export const RATE_LIMITS = {
   refreshFamily: { bucket: 'refresh:family', limit: 20, windowSeconds: 3600 },
   revealSecret: { bucket: 'reveal', limit: 30, windowSeconds: 60 },
   setup: { bucket: 'setup', limit: 10, windowSeconds: 3600 },
-  emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 }
+  emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 },
+  passwordChange: { bucket: 'password-change', limit: 10, windowSeconds: 3600 },
+  emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }
 } as const satisfies Record<string, RateLimitPolicy>
 
 /**

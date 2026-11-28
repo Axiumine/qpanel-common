@@ -85,6 +85,7 @@ describe('the Database type', () => {
       wrappedDek: Buffer
       keyVersion: number
       rotatedAt: Date | null
+      valueChangedAt: Date
       createdAt: Date
       updatedAt: Date
     }>()
@@ -129,6 +130,12 @@ describe('the Database type', () => {
     }>()
     expectTypeOf<Insertable<Database['dbAccount']>['roles']>().toEqualTypeOf<string[] | undefined>()
     expectTypeOf<Insertable<Database['admin']>['id']>().toEqualTypeOf<number | undefined>()
+  })
+
+  it('types the date a secret value last changed as a timestamp with a default: read as a Date, optional on insert', () => {
+    expectTypeOf<Selectable<Database['secret']>['valueChangedAt']>().toEqualTypeOf<Date>()
+    expectTypeOf<Insertable<Database['secret']>['valueChangedAt']>().toEqualTypeOf<Date | undefined>()
+    expectTypeOf<Updateable<Database['secret']>['valueChangedAt']>().toEqualTypeOf<Date | undefined>()
   })
 
   it('prices a domain in euro cents with a frequency and payment terms, and has no currency', () => {

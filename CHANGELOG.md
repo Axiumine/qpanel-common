@@ -8,6 +8,16 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+### Added
+
+- **`auth/credentials`, a new `exports` entry: `normalizeEmail`, `checkPassword`, `EMAIL_MAX_LENGTH` (254), `PASSWORD_MIN_LENGTH` (12), `PASSWORD_MAX_BYTES` (72) and `PASSWORD_MIN_CLASSES` (3).** The email and password rules of the admin account, which `qpanel-public-authorization` and `qpanel-admin-authenticated-resource` each carried as a verbatim copy and the SPA as a third one. The rules and the sentences are byte for byte those of the copies: an address is trimmed, lower-cased and has one `@`, a dot in the domain and no whitespace; a password has at least 12 characters (code points), at most 72 bytes of UTF-8 (bcrypt reads no further), at least three of the four classes (lower-case letters, upper-case letters, digits, anything else), and does not contain the name part of the email when that has four characters or more. **Browser-safe (ADR-010)**: no `node:` import and no Node global; the byte length is read with `TextEncoder` instead of `Buffer.byteLength`, which agrees on every string, a lone surrogate included (the three bytes of U+FFFD). `src/auth/` joins `src/catalogues/` and `src/connection/` in the ESLint lock and in `test/browserSafe.test.mts`.
+- **`session/rateLimit`: `RATE_LIMITS.passwordChange` and `RATE_LIMITS.emailConfirm`.** `passwordChange` is `{ bucket: 'password-change', limit: 10, windowSeconds: 3600 }`, `changePassword` attempts per admin per hour, counted before the password is looked at; `emailConfirm` is `{ bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }`, `confirmEmailChange` attempts per client address per hour. Both are the values the two services used locally until now, and neither bucket is a prefix of another.
+- **`db/schema`: `SecretTable.valueChangedAt`** (`Generated<Date>`: `timestamptz NOT NULL DEFAULT now()` in `qpanel-db-setup` 0.2.0), when the **value** of a secret last changed. `updatedAt` cannot say it: a trigger bumps it on every update and the master-key re-wrap updates every row, so a re-wrap would reset the age of every secret. A service writes `valueChangedAt` when it creates or replaces a password and never on a re-wrap. The column exists only after the `20261128000000-secret-value-changed-at` migration of `qpanel-db-setup` 0.2.0 has run: a service that selects it on an older schema fails.
+
+### Changed
+
+- Repo plumbing, **ships no change to `dist/`**: the contract table pins the new entry, and the dist smoke test runs the built credentials module and checks that the built `dist/auth/` loads nothing from outside the package.
+
 ## [0.2.0] - 2026-11-28
 
 Released as the tag `v0.2.0`, staged with `yarn upload` (the release bot of ADR-021 takes over once it is set up).

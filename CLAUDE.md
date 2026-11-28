@@ -12,7 +12,7 @@ traps of this repo. The reference project is the blueprint's `BEs/marketplace-co
 | why secrets are encrypted in the application | parent `docs/adr/ADR-007-envelope-encryption-in-the-application.md`, `docs/security.md` |
 | what changed in each release | [`CHANGELOG.md`](./CHANGELOG.md) |
 
-Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/catalogues/` (role catalogues), `src/connection/` (connection strings and create scripts) and `src/session/` (Redis-backed sessions, tokens, rate limits, the Keygrip key set).
+Contents: `src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/auth/` (the email and password rules), `src/catalogues/` (role catalogues), `src/connection/` (connection strings and create scripts) and `src/session/` (Redis-backed sessions, tokens, rate limits, the Keygrip key set).
 
 ## Hard rules
 
@@ -36,7 +36,7 @@ is a change here in the same piece of work. A `date` column is typed `string` on
 `createDatabase` and `createPool` never put the connection string (it holds the password) in an error: the message is fixed and
 the cause is not chained.
 
-⚠️ **`src/catalogues/` and `src/connection/` are browser-safe (ADR-010).** They ship to the SPA: no `node:` import, no Node builtin, no
+⚠️ **`src/auth/`, `src/catalogues/` and `src/connection/` are browser-safe (ADR-010).** They ship to the SPA: no `node:` import, no Node builtin, no
 package, no Node global (`Buffer`, `process`). ESLint (`eslint.config.js`) and `test/browserSafe.test.mts` (which also follows the
 imports, type-only ones excepted) fail on it. Do not widen either lock; write the function without Node.
 

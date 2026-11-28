@@ -17,7 +17,9 @@ describe('RATE_LIMITS', () => {
       refreshFamily: { bucket: 'refresh:family', limit: 20, windowSeconds: 3600 },
       revealSecret: { bucket: 'reveal', limit: 30, windowSeconds: 60 },
       setup: { bucket: 'setup', limit: 10, windowSeconds: 3600 },
-      emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 }
+      emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 },
+      passwordChange: { bucket: 'password-change', limit: 10, windowSeconds: 3600 },
+      emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }
     })
   })
 

@@ -10,6 +10,7 @@ import { fakeEnv, FakeRedis } from '../support/fakeRedis.mts'
 // Repo root, resolved relative to this test file (not process.cwd()).
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
+type Credentials = typeof import('../../src/auth/credentials.mts')
 type Roles = typeof import('../../src/catalogues/roles.mts')
 type Outputs = typeof import('../../src/connection/outputs.mts')
 type ConnectionTypes = typeof import('../../src/connection/types.mts')
@@ -23,6 +24,8 @@ type Keygrip = typeof import('../../src/session/keygrip.mts')
 type Revoke = typeof import('../../src/session/revoke.mts')
 type Errors = typeof import('../../src/session/errors.mts')
 
+const loadCredentials = async (): Promise<Credentials> =>
+  (await import(pathToFileURL(join(root, 'dist/auth/credentials.mjs')).href)) as Credentials
 const loadRoles = async (): Promise<Roles> =>
   (await import(pathToFileURL(join(root, 'dist/catalogues/roles.mjs')).href)) as Roles
 const loadOutputs = async (): Promise<Outputs> =>
@@ -96,6 +99,20 @@ describe('dist smoke: db', () => {
   })
 })
 
+describe('dist smoke: credentials', () => {
+  it('normalizes an email address and checks a password through the built module', async () => {
+    const { checkPassword, normalizeEmail } = await loadCredentials()
+
+    expect(normalizeEmail('  Owner@Example.COM ')).toBe('owner@example.com')
+    expect(normalizeEmail('owner@localhost')).toBeNull()
+    expect(checkPassword('Tr0ub4dor&3xyz', 'owner@example.com')).toBeNull()
+    expect(checkPassword('Abcdefgh1!x', 'owner@example.com')).toBe('The password must be at least 12 characters long.')
+    expect(checkPassword(`Abc1!${'é'.repeat(34)}`, 'owner@example.com')).toBe(
+      'The password must be at most 72 bytes long (about 72 letters and digits).'
+    )
+  })
+})
+
 describe('dist smoke: catalogues', () => {
   it('checks roles through the built module', async () => {
     const { checkRoles } = await loadRoles()
@@ -153,7 +170,7 @@ describe('dist smoke: connection', () => {
   })
 
   it('loads nothing from outside the package: the built builders have only relative imports and no Node global', () => {
-    for (const directory of ['dist/connection', 'dist/catalogues', 'dist/db/schema.mjs']) {
+    for (const directory of ['dist/auth', 'dist/connection', 'dist/catalogues', 'dist/db/schema.mjs']) {
       const files = directory.endsWith('.mjs')
         ? [directory]
         : readdirSync(join(root, directory))

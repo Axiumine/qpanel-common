@@ -84,6 +84,12 @@ export interface SecretTable {
   wrappedDek: Buffer
   keyVersion: number
   rotatedAt: Date | null
+  /**
+   * `timestamptz NOT NULL DEFAULT now()`: when the **value** last changed. `updatedAt` cannot say: a trigger bumps it on every
+   * update, and the master-key re-wrap updates every row. Only a new value (a password created or changed) writes this column;
+   * a re-wrap never does.
+   */
+  valueChangedAt: Timestamp
   createdAt: Timestamp
   updatedAt: Timestamp
 }

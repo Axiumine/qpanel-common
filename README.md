@@ -17,6 +17,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 
 | Import | What |
 |---|---|
+| `@thedoctorweb_agency/qpanel-common/auth/credentials` | `normalizeEmail`, `checkPassword` and the numbers of the password policy, the one copy the services and the SPA share; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
@@ -49,6 +50,9 @@ await db.destroy() // ends the pool
 
 - The keys of `Database` are the camelCase of the tables (`dbInstanceNode`), and so are the columns (`idDbInstance`). Where this
   file and a migration disagree, the migration wins.
+- `secret.valueChangedAt` is when the **value** last changed (`timestamptz NOT NULL DEFAULT now()`), and it is not `updatedAt`: a trigger
+  bumps `updatedAt` on every update, and the master-key re-wrap updates every row. A service writes `valueChangedAt` when it creates or
+  replaces a password, and never on a re-wrap; "secrets older than 12 months" reads this column.
 - `timestamptz` is a `Date`, `bytea` a `Buffer`, a `bigint` identity (`auditEvent.id`) a `string`, `jsonb` an object when read and
   JSON text (`JSON.stringify`) when written. ⚠️ A `date` (`domain.expiresOn`) is the string `YYYY-MM-DD`: `createPool` stops `pg`
   from parsing it into a `Date` at local midnight, which moves the day under every time zone but the server's.
@@ -127,7 +131,7 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   expires within 90 minutes. The account index is left alone: its field carries its own TTL and `revokeAllSessions` tolerates a
   stale one. Without the cookie `logoutSession` could end the access half only; this is the call for that case.
 - **Rate limits** (`RATE_LIMITS`, fixed window): `loginIp` 20 per 15 min, `loginEmail` 50 per hour, `refreshToken` 20 per minute,
-  `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `emailChange` 5 per hour.
+  `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `emailChange` 5 per hour, `passwordChange` 10 per admin per hour (counted before the password is looked at), `emailConfirm` 20 per client address per hour.
   `assertUnderRateLimit` throws `RateLimitError`.
 - **One-shot tokens.** The first-run setup token (`issueSetupToken` mints it, the service prints it once; Redis holds its SHA-256
   for a week) and the email-change token (`email-change:<sha256>` holds the new address for 24 h). Neither check consumes the
@@ -185,6 +189,28 @@ a PostgreSQL id, so the three middleware factories cannot read what this package
 | `isSessionBlocked` (`disabled` / `deleted` fields) | not needed: there is one admin and no block flag |
 
 The `x-introspectioncode` bypass of the koa-utils middleware is not carried over.
+
+## Credentials
+
+```ts
+import { checkPassword, normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
+
+const email = normalizeEmail(raw) // 'owner@example.com', or null: not an address, or longer than EMAIL_MAX_LENGTH (254)
+const refusal = checkPassword(password, email) // a sentence for the person choosing it, or null when the password passes
+```
+
+The rules of the one admin account, in one place: the services that write the email and the password check them with this module,
+and the SPA's forms check the same text before they ask. ⚠️ Byte for byte what the services used locally before 0.3.0: a change to a
+rule or a sentence here is a change of behaviour for every consumer.
+
+- `normalizeEmail(raw)`: trimmed, lower-case, no whitespace, one `@`, a dot in the domain, at most `EMAIL_MAX_LENGTH` (254) characters
+  after the trim. It is also the identity of the login rate limits and of the database lookup.
+- `checkPassword(password, email)` answers the **first** rule broken, in this order: at least `PASSWORD_MIN_LENGTH` (12) characters
+  (code points, so an emoji is one); at most `PASSWORD_MAX_BYTES` (72) bytes of UTF-8, because bcrypt reads no further (a lone
+  surrogate is the three bytes of U+FFFD, as for `Buffer.byteLength`); at least `PASSWORD_MIN_CLASSES` (3) of lower-case letters,
+  upper-case letters, digits and anything else; not containing the name part of `email` (the part before the `@`, when it has four
+  characters or more), whatever the case. `email` is the normalized address.
+- Browser-safe (ADR-010): no `node:` import, no Node global. The byte length is read with `TextEncoder`.
 
 ## Role catalogues
 

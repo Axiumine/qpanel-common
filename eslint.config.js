@@ -11,7 +11,7 @@ import simpleImportSort from 'eslint-plugin-simple-import-sort'
 const sharedTsBlock = eslintConfig.find((c) => c.files?.includes('src/**/*.{d.ts,ts,cts,mts}'))
 
 const BROWSER_SAFE_MESSAGE =
-  'src/catalogues/ and src/connection/ run in the browser (ADR-010): no node: module, no Node builtin, no Node global. Pure functions only.'
+  'src/auth/, src/catalogues/ and src/connection/ run in the browser (ADR-010): no node: module, no Node builtin, no Node global. Pure functions only.'
 
 const CERTIFICATE_MESSAGE =
   'Certificate verification stays on. Trust a private CA from outside the process, with NODE_EXTRA_CA_CERTS=/path/to/ca.pem.'
@@ -84,11 +84,11 @@ export default [
       ]
     }
   },
-  // ADR-010: the catalogues and the connection-string builders ship to the SPA, so they import no Node module and use no
+  // ADR-010: the credential rules, the catalogues and the connection-string builders ship to the SPA, so they import no Node module and use no
   // Node global. `test/browserSafe.test.mts` is the second lock: it reads the same directories (and what they import,
   // transitively) as the compiler sees them, type-only imports excepted.
   {
-    files: ['src/catalogues/**/*.mts', 'src/connection/**/*.mts'],
+    files: ['src/auth/**/*.mts', 'src/catalogues/**/*.mts', 'src/connection/**/*.mts'],
     rules: {
       'no-restricted-imports': [
         'error',

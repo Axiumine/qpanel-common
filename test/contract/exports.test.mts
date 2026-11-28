@@ -25,6 +25,14 @@ const entries = Object.entries(packageJson.exports)
  * renaming one is a breaking change: both have to be a decision made in this table, not a side effect of an edit.
  */
 const PUBLIC_API: Record<string, string[]> = {
+  './auth/credentials': [
+    'EMAIL_MAX_LENGTH',
+    'PASSWORD_MAX_BYTES',
+    'PASSWORD_MIN_CLASSES',
+    'PASSWORD_MIN_LENGTH',
+    'checkPassword',
+    'normalizeEmail'
+  ],
   './catalogues/roles': [
     'MONGODB_ADMIN_ROLES',
     'MONGODB_DATABASE_ROLES',
@@ -266,6 +274,7 @@ describe('the built package', () => {
         { cwd: root, encoding: 'utf8' }
       ).trim()
 
+    expect(run('@thedoctorweb_agency/qpanel-common/auth/credentials')).toBe(PUBLIC_API['./auth/credentials']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/catalogues/roles')).toBe(PUBLIC_API['./catalogues/roles']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/connection/outputs')).toBe(PUBLIC_API['./connection/outputs']?.join())
     expect(run('@thedoctorweb_agency/qpanel-common/connection/types')).toBe(PUBLIC_API['./connection/types']?.join())
