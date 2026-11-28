@@ -408,10 +408,18 @@ rules of `qpanel-db-setup/redis/bootstrap-acl.sh`.
 
 ## Releasing
 
-A change here reaches a consumer only as a published version: bump `version`, update `CHANGELOG.md`, merge, tag, `yarn upload`
-(= `npm stage publish --registry=https://registry.npmjs.org/`), the owner approves the staged release with 2FA, then each
-consumer's range moves. Never `yarn link`, `file:`, `portal:` or a copied build. Registry and credentials: the parent
-workspace's `CLAUDE.md`, section "Package registry".
+A change here reaches a consumer only as a published version: bump `version`, update `CHANGELOG.md`, merge into `main`, push
+`main`, then push the tag `v<version>`. `.github/workflows/release.yml` publishes it (parent ADR-027):
+
+1. **gates**: `gates.yml`, called as a workflow, on the self-hosted runners;
+2. **pack**, self-hosted: refuses a tag that is not `v<version of package.json>` or a commit that is not on `main`, builds the
+   tarball, records its SHA-256 and uploads it as an artifact kept for one day;
+3. **publish**, on `ubuntu-24.04`, the only GitHub-hosted job: checks the SHA-256 and runs `npm publish` on the tarball with npm
+   trusted publishing (OIDC). It checks out nothing, installs nothing and holds no token.
+
+The package's trusted publisher on npmjs.org names this repository and the file `release.yml` (set once by the owner). Never
+publish by hand, with `npm publish` or `npm stage publish`. Then each consumer's range moves. Never `yarn link`, `file:`,
+`portal:` or a copied build. Registry and credentials: the parent workspace's `CLAUDE.md`, section "Package registry".
 
 ## License
 
