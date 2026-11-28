@@ -8,6 +8,10 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+Released as the tag `v0.3.0`, staged and approved by the release bot (ADR-021).
+
 ### Added
 
 - **`auth/credentials`, a new `exports` entry: `normalizeEmail`, `checkPassword`, `EMAIL_MAX_LENGTH` (254), `PASSWORD_MIN_LENGTH` (12), `PASSWORD_MAX_BYTES` (72) and `PASSWORD_MIN_CLASSES` (3).** The email and password rules of the admin account, which `qpanel-public-authorization` and `qpanel-admin-authenticated-resource` each carried as a verbatim copy and the SPA as a third one. The rules and the sentences are byte for byte those of the copies: an address is trimmed, lower-cased and has one `@`, a dot in the domain and no whitespace; a password has at least 12 characters (code points), at most 72 bytes of UTF-8 (bcrypt reads no further), at least three of the four classes (lower-case letters, upper-case letters, digits, anything else), and does not contain the name part of the email when that has four characters or more. **Browser-safe (ADR-010)**: no `node:` import and no Node global; the byte length is read with `TextEncoder` instead of `Buffer.byteLength`, which agrees on every string, a lone surrogate included (the three bytes of U+FFFD). `src/auth/` joins `src/catalogues/` and `src/connection/` in the ESLint lock and in `test/browserSafe.test.mts`.
