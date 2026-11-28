@@ -8,6 +8,10 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
+Released as the tag `v0.4.0`, staged and approved by the release bot (ADR-021).
+
 ### Added
 
 - **`observability/sentry`, a new `exports` entry: `buildSentryOptions` and `scrubSentryEvent`.** The one Sentry configuration and event scrubber of the four services, replacing the minimal copy of `qpanel-admin-authenticated-authorization`. It imports nothing from `@sentry/*` (the types are structural, so no dependency is added) and reads no environment variable.

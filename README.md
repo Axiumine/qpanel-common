@@ -8,9 +8,9 @@ session helpers take their Redis client as an argument. `@types/pg` is a depende
 declarations import `pg`'s types: a consumer needs no `@types/pg` of its own. Nothing here listens on a port, reads an environment
 variable or logs.
 
-> **Status (0.3.0):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
-> catalogues, the connection-string and create-script builders, the Redis-backed session, token and rate-limit helpers, and the
-> email and password rules of the admin account.
+> **Status (0.4.0):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
+> catalogues, the connection-string and create-script builders, the Redis-backed session, token and rate-limit helpers, the
+> email and password rules of the admin account, and the Sentry options and event scrubber of the services.
 
 ## Modules
 
