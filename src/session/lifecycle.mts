@@ -194,6 +194,32 @@ async function claimRefreshRotation(store: SessionStore, keys: Keyspace, prefixe
 }
 
 /**
+ * Runs `work`, what a request does while it holds the claim on `prefixedRefreshToken`, and gives the claim back if it
+ * throws: nothing consumed the token, so the next attempt has to reach the real answer (the same refusal, the lineage
+ * meter's, a rotation) and not be told for `GRACE_SECONDS` to retry a rotation nobody is running. A client that retries
+ * such a race a few times and then gives up would otherwise take a mere 429 for a lost session.
+ *
+ * ⚠️ **A failure to give it back is dropped**: the claim ends by its own TTL, and the caller needs the first error, not
+ * this one. ⚠️ The claim carries no owner: a request that fails more than `GRACE_SECONDS` after it claimed can give back a
+ * claim that is already somebody else's. That window lets in a second rotation, and `rotateSession` still lets only one of
+ * the two consume the token.
+ */
+async function releasingClaimOnFailure<T>(
+  store: Pick<SessionStore, 'del'>,
+  keys: Keyspace,
+  prefixedRefreshToken: string,
+  work: () => Promise<T>
+): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    await store.del(keys.refreshClaim(prefixedRefreshToken)).catch(() => undefined)
+
+    throw error
+  }
+}
+
+/**
  * Explains a refresh token that no live session backs. Runs only on a miss, so the resolving path pays nothing for it.
  *
  * - **No marker** (or one with no lineage): an ordinary expired or revoked session: `missing`.
@@ -239,7 +265,8 @@ const isStoredInteger = (value: string | undefined): value is string => /^\d+$/.
  *    never gets here.
  * 2. **A miss consults the tombstone** (`explainMissingSession`): expired, lost race, or replay.
  * 3. **A hit is claimed** before anything else runs: the loser is told to retry (`RefreshRaceRetryError`) instead of reading
- *    the account and minting a second session for a token this request is about to rotate too.
+ *    the account and minting a second session for a token this request is about to rotate too. Whatever throws from here on
+ *    gives the claim back (`releasingClaimOnFailure`).
  * 4. **A session without its lineage is refused (`malformed`), not defaulted**: inventing a `familyId` would file every
  *    such session into one family, where a single reuse event revokes unrelated sessions.
  * 5. **The absolute cap is checked before the account is read**, and it is measured from `originalLogin`. A session past it
@@ -265,27 +292,37 @@ export async function resolveRefreshSession(
 
   if (!(await claimRefreshRotation(store, keys, refreshToken))) throw new RefreshRaceRetryError()
 
-  const { adminId, familyId, originalLogin, sessionCapDays, accessKey } = hash
+  return releasingClaimOnFailure(store, keys, refreshToken, async () => {
+    const { adminId, familyId, originalLogin, sessionCapDays, accessKey } = hash
 
-  if (!adminId || !familyId || !accessKey || !isStoredInteger(originalLogin) || !isStoredInteger(sessionCapDays)) {
-    throw new RefreshRefusedError('malformed')
-  }
+    if (!adminId || !familyId || !accessKey || !isStoredInteger(originalLogin) || !isStoredInteger(sessionCapDays)) {
+      throw new RefreshRefusedError('malformed')
+    }
 
-  if (now() > sessionCapDeadline(originalLogin, sessionCapDays)) {
-    await revokeSessionFamily(store, keys, familyId)
+    if (now() > sessionCapDeadline(originalLogin, sessionCapDays)) {
+      await revokeSessionFamily(store, keys, familyId)
 
-    throw new RefreshRefusedError('capReached', familyId, adminId)
-  }
+      throw new RefreshRefusedError('capReached', familyId, adminId)
+    }
 
-  return {
-    adminId,
-    familyId,
-    originalLogin,
-    sessionCapDays,
-    accessKey,
-    refreshToken,
-    claims: await input.readClaims(adminId)
-  }
+    return {
+      adminId,
+      familyId,
+      originalLogin,
+      sessionCapDays,
+      accessKey,
+      refreshToken,
+      claims: await input.readClaims(adminId)
+    }
+  })
+}
+
+/**
+ * Deletes the refresh key a rotation was made with, which is what consumes the token. `DEL` is atomic and says how many
+ * keys it removed: `0` means something else ended the session first, and the rotation has no session to succeed.
+ */
+async function consumeRefreshKey(store: Pick<SessionStore, 'del'>, refreshKey: string): Promise<void> {
+  if ((await store.del(refreshKey)) === 0) throw new RefreshRefusedError('missing')
 }
 
 export interface RotateSessionInput {
@@ -306,18 +343,27 @@ export interface RotateSessionInput {
  * - **The lineage is propagated, never re-minted**: `familyId` is what makes the chain revocable as one unit, and
  *   `originalLogin` is what makes the cap absolute.
  * - **The lineage is metered before anything is minted** (`refreshFamily` bucket, twenty pairs an hour), so a refused
- *   rotation costs one `INCR` and leaves no state to unwind.
+ *   rotation leaves no state to unwind.
  * - **The old token is tombstoned before it is deleted, and the new pair is filed into the family first.** Both orders are
  *   load-bearing: a marker written after the delete can be lost to a process death, and a replay of such a token then
  *   looks like ordinary expiry.
+ * - ⚠️ **The deletion of the old refresh key is the consumption, and its answer is checked.** A session can end between
+ *   `resolveRefreshSession` and here (sign out everywhere, a password or email change, a logout, a family revocation). `DEL`
+ *   then answers `0`: the new pair is deleted and the call throws `RefreshRefusedError('missing')`. A revocation that deletes
+ *   the old key **after** this command did reads the account index and the family set again afterwards, and finds the new
+ *   pair there, filed before. The tombstone is left as written, so the old token stays one whose later presentation revokes
+ *   the lineage.
  *
- * ⚠️ **On a failure before the old refresh key is actually deleted, both freshly written keys are deleted before the error
- * is rethrown**, so a half-written rotation leaves nothing behind. ⚠️ **After it, the rollback must not touch the new pair**:
- * the predecessor really is gone and cannot be handed back, so the new pair is the only session the caller has left, and
- * one late failure of the last write (the index row) must not log the caller out of everything.
+ * ⚠️ **On a failure up to and including that deletion, both freshly written keys are deleted and the claim is given back
+ * before the error is thrown**, so a half-written rotation leaves nothing behind and can be tried again. ⚠️ **After it,
+ * nothing throws**: the predecessor really is gone and cannot be handed back, so the new pair is the only session the
+ * caller has left and must reach it. A failure of the last write (the index row of the consumed token) is dropped: that
+ * field has its own TTL, and a revocation tolerates a stale one.
  *
  * ⚠️ The rollback does not unwind the tombstone, the family entry or the index field, deliberately: they name keys the
  * rollback has just deleted, so they grant nothing, and each has its own TTL.
+ *
+ * Throws `RateLimitError` or `RefreshRefusedError`, and the store's own errors.
  */
 export async function rotateSession(
   store: SessionStore,
@@ -328,39 +374,41 @@ export async function rotateSession(
   const resolved: SessionEnv = { ...SYSTEM_ENV, ...env }
   const { session, presentedAccessToken } = input
 
-  await assertUnderRateLimit(store, keys, RATE_LIMITS.refreshFamily, session.familyId)
+  return releasingClaimOnFailure(store, keys, session.refreshToken, async () => {
+    await assertUnderRateLimit(store, keys, RATE_LIMITS.refreshFamily, session.familyId)
 
-  const pair = mintPair(keys, resolved.uuid)
-  const lineage: Lineage = {
-    familyId: session.familyId,
-    originalLogin: session.originalLogin,
-    sessionCapDays: session.sessionCapDays
-  }
-  let oldRefreshDeleted = false
+    const pair = mintPair(keys, resolved.uuid)
+    const lineage: Lineage = {
+      familyId: session.familyId,
+      originalLogin: session.originalLogin,
+      sessionCapDays: session.sessionCapDays
+    }
 
-  try {
-    await writePair(store, keys, pair, session.adminId, session.claims, lineage, resolved)
+    try {
+      await writePair(store, keys, pair, session.adminId, session.claims, lineage, resolved)
 
-    const tombstone = keys.tombstone(session.refreshToken)
+      const tombstone = keys.tombstone(session.refreshToken)
 
-    await store.hSet(tombstone, { familyId: session.familyId, consumedAt: String(resolved.now()), adminId: session.adminId })
-    await store.expire(tombstone, sessionCapRemainingSeconds(session.originalLogin, session.sessionCapDays, resolved.now()))
+      await store.hSet(tombstone, { familyId: session.familyId, consumedAt: String(resolved.now()), adminId: session.adminId })
+      await store.expire(tombstone, sessionCapRemainingSeconds(session.originalLogin, session.sessionCapDays, resolved.now()))
 
-    // Two names can reach the access token this rotation supersedes, and only one is reliable: the header may be absent.
-    // Both are used, as a set: one `del` per distinct key, never two commands for one key.
-    const accessKeysToRetire = new Set<string>([session.accessKey])
+      // Two names can reach the access token this rotation supersedes, and only one is reliable: the header may be absent.
+      // Both are used, as a set: one `del` per distinct key, never two commands for one key.
+      const accessKeysToRetire = new Set<string>([session.accessKey])
 
-    if (presentedAccessToken !== undefined) accessKeysToRetire.add(keys.session(presentedAccessToken))
+      if (presentedAccessToken !== undefined) accessKeysToRetire.add(keys.session(presentedAccessToken))
 
-    await Promise.all([...accessKeysToRetire].map((key) => store.del(key)))
-    await store.del(keys.session(session.refreshToken))
-    oldRefreshDeleted = true
-    await unindexSession(store, keys, session.refreshToken, session.adminId)
-  } catch (error) {
-    if (!oldRefreshDeleted) await deletePair(store, pair)
+      await Promise.all([...accessKeysToRetire].map((key) => store.del(key)))
 
-    throw error
-  }
+      await consumeRefreshKey(store, keys.session(session.refreshToken))
+    } catch (error) {
+      await deletePair(store, pair)
 
-  return { accessToken: pair.accessToken, refreshToken: pair.refreshToken }
+      throw error
+    }
+
+    await unindexSession(store, keys, session.refreshToken, session.adminId).catch(() => undefined)
+
+    return { accessToken: pair.accessToken, refreshToken: pair.refreshToken }
+  })
 }

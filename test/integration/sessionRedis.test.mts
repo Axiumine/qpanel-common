@@ -125,6 +125,31 @@ describe('login, refresh, rotation, replay and logout on a cluster', () => {
     expect(Object.keys(await cluster.hGetAll(keys.sessionIndex('7')))).toHaveLength(1)
   })
 
+  it('ends the successor of a consumed refresh token on logout, and refuses a rotation of a session that was ended', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const login = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+    const refreshToken = `refresh:${login.refreshToken}`
+    const rotated = await rotateSession(cluster, keys, {
+      session: await resolveRefreshSession(cluster, keys, { refreshToken, readClaims: readFresh })
+    })
+
+    expect(await logoutSession(cluster, keys, { prefixedRefreshToken: refreshToken })).toBe(true)
+    expect(await cluster.exists(keys.session(`refresh:${rotated.refreshToken}`))).toBe(0)
+    expect(await readAccessSession(cluster, keys, `access:${rotated.accessToken}`)).toBeUndefined()
+
+    const second = await createSession(cluster, keys, { adminId: '7', claims: claims('a@example.com'), rememberMe: false })
+    const session = await resolveRefreshSession(cluster, keys, {
+      refreshToken: `refresh:${second.refreshToken}`,
+      readClaims: readFresh
+    })
+
+    await revokeAllSessions(cluster, keys, '7')
+
+    await expect(rotateSession(cluster, keys, { session })).rejects.toMatchObject({ reason: 'missing' })
+    expect(await cluster.exists(keys.refreshClaim(`refresh:${second.refreshToken}`))).toBe(0)
+  })
+
   it('ends the whole login from its access token alone, whichever slot each key hashes to, and no other login', async () => {
     const keys = freshKeys()
     const { cluster } = run

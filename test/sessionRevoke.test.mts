@@ -13,7 +13,7 @@ import {
   revokeOtherSessions,
   revokeSessionFamily
 } from '../src/session/revoke.mts'
-import { fakeEnv, FakeRedis } from './support/fakeRedis.mts'
+import { fakeEnv, FakeRedis, withOverrides } from './support/fakeRedis.mts'
 
 const keys = createKeyspace('qpanel_dev:')
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
@@ -36,12 +36,85 @@ describe('revokeSessionFamily', () => {
       ['del', 'a'],
       ['del', 'b'],
       ['del', 'c'],
+      ['sMembers', family],
       ['del', family]
     ])
     expect(fake.keys()).toEqual([])
   })
 
-  it('answers zero for a family that is gone and still removes its key', async () => {
+  it('goes round again for a pair filed while it was deleting, and counts it', async () => {
+    const fake = new FakeRedis()
+    const family = keys.family('fam')
+
+    fake.seedHash('a', { x: '1' })
+    await fake.sAdd(family, ['a'])
+    fake.beforeCall('sMembers', 2, () => {
+      fake.seedHash('late', { x: '1' })
+      void fake.sAdd(family, ['late'])
+    })
+    fake.calls = []
+
+    expect(await revokeSessionFamily(fake, keys, 'fam')).toBe(2)
+    expect(fake.calls).toEqual([
+      ['sMembers', family],
+      ['del', 'a'],
+      ['sMembers', family],
+      ['sAdd', family, ['late']],
+      ['del', 'late'],
+      ['sMembers', family],
+      ['del', family]
+    ])
+    expect(fake.keys()).toEqual([])
+  })
+
+  it('gives up after a bounded number of rounds and keeps the family key, the record of what is left', async () => {
+    const fake = new FakeRedis()
+    const family = keys.family('fam')
+
+    fake.seedHash('first', { x: '1' })
+    await fake.sAdd(family, ['first'])
+
+    for (const nth of [2, 3, 4]) {
+      fake.beforeCall('sMembers', nth, () => {
+        fake.seedHash(`late${String(nth)}`, { x: '1' })
+        void fake.sAdd(family, [`late${String(nth)}`])
+      })
+    }
+
+    expect(await revokeSessionFamily(fake, keys, 'fam')).toBe(3)
+    expect(fake.commands.filter((command) => command === 'sMembers')).toHaveLength(4)
+    expect(fake.hash('late4')).toBeDefined()
+    expect(fake.members(family)).toContain('late4')
+  })
+
+  it('leaves no successor of a rotation that runs while the lineage is being revoked', async () => {
+    const fake = new FakeRedis()
+    const env = fakeEnv(fake)
+    const login = await createSession(fake, keys, { adminId: '7', claims: {}, rememberMe: false }, env)
+    const refreshToken = `refresh:${login.refreshToken}`
+    const readClaims = () => Promise.resolve({})
+    const session = await resolveRefreshSession(fake, keys, { refreshToken, readClaims }, env)
+    let successor: { accessToken: string; refreshToken: string } | undefined
+    // the revocation has read the members; the rotation runs whole before the first of its deletions
+    const store = withOverrides(fake, {
+      sMembers: async (key: string) => {
+        const members = await fake.sMembers(key)
+
+        successor ??= await rotateSession(fake, keys, { session }, env)
+
+        return members
+      }
+    })
+
+    await revokeSessionFamily(store, keys, session.familyId)
+
+    expect(successor).toBeDefined()
+    expect(fake.hash(keys.session(`refresh:${successor?.refreshToken ?? ''}`))).toBeUndefined()
+    expect(fake.hash(keys.session(`access:${successor?.accessToken ?? ''}`))).toBeUndefined()
+    expect(fake.members(keys.family(session.familyId))).toBeUndefined()
+  })
+
+  it('answers zero for a family that is gone and still removes its key, without reading it twice', async () => {
     const fake = new FakeRedis()
 
     expect(await revokeSessionFamily(fake, keys, 'fam')).toBe(0)
@@ -75,7 +148,7 @@ describe('revokeAllSessions', () => {
     expect(fake.calls).toEqual([['hKeys', index]])
   })
 
-  it('retires the access half, then the refresh session, then the index last', async () => {
+  it('retires the access half, then the refresh session, then its index field', async () => {
     const fake = new FakeRedis()
     const a = seedSession(fake, 'a')
     const b = seedSession(fake, 'b')
@@ -91,9 +164,34 @@ describe('revokeAllSessions', () => {
       ['del', b.accessKey],
       ['del', a.refreshKey],
       ['del', b.refreshKey],
-      ['hKeys', index],
-      ['del', index]
+      ['hDel', index, a.field],
+      ['hDel', index, b.field],
+      ['hKeys', index]
     ])
+    expect(fake.keys()).toEqual([])
+  })
+
+  it('keeps the field of a session indexed after its last read of the index: it stays listed for the next revocation', async () => {
+    const fake = new FakeRedis()
+
+    seedSession(fake, 'a')
+
+    let late: ReturnType<typeof seedSession> | undefined
+    let reads = 0
+    // a login that lands after the revocation has re-read the index and before it does anything with the answer
+    const store = withOverrides(fake, {
+      hKeys: async (key: string) => {
+        const fields = await fake.hKeys(key)
+
+        if ((reads += 1) === 2) late = seedSession(fake, 'late')
+
+        return fields
+      }
+    })
+
+    expect(await revokeAllSessions(store, keys, '7')).toBe(1)
+    expect(Object.keys(fake.hash(index) ?? {})).toEqual([late?.field])
+    expect(await revokeAllSessions(fake, keys, '7')).toBe(1)
     expect(fake.keys()).toEqual([])
   })
 
@@ -104,11 +202,11 @@ describe('revokeAllSessions', () => {
     fake.addField(index, field, '1')
 
     expect(await revokeAllSessions(fake, keys, '7')).toBe(1)
-    expect(fake.commands).toEqual(['hKeys', 'hGet', 'del', 'hKeys', 'del'])
+    expect(fake.commands).toEqual(['hKeys', 'hGet', 'del', 'hDel', 'hKeys'])
     expect(fake.hash(index)).toBeUndefined()
   })
 
-  it('goes round again for a login that landed during the revocation, and keeps the index until nothing new is left', async () => {
+  it('goes round again for a login that landed during the revocation', async () => {
     const fake = new FakeRedis()
     const a = seedSession(fake, 'a')
 
@@ -128,13 +226,13 @@ describe('revokeAllSessions', () => {
       ['hGet', a.refreshKey, 'accessKey'],
       ['del', a.accessKey],
       ['del', a.refreshKey],
-      ['hKeys', index],
       ['hDel', index, a.field],
+      ['hKeys', index],
       ['hGet', late?.refreshKey, 'accessKey'],
       ['del', late?.accessKey],
       ['del', late?.refreshKey],
-      ['hKeys', index],
-      ['del', index]
+      ['hDel', index, late?.field],
+      ['hKeys', index]
     ])
     expect(fake.keys()).toEqual([])
   })
@@ -201,8 +299,8 @@ describe('revokeOtherSessions', () => {
       ['hGet', b.refreshKey, 'accessKey'],
       ['del', b.accessKey],
       ['del', b.refreshKey],
-      ['hKeys', index],
-      ['hDel', index, b.field]
+      ['hDel', index, b.field],
+      ['hKeys', index]
     ])
     expect(fake.hash(a.refreshKey)).toBeDefined()
     expect(fake.hash(a.accessKey)).toBeDefined()
@@ -226,7 +324,7 @@ describe('revokeOtherSessions', () => {
     expect(Object.keys(fake.hash(index) ?? {})).toEqual([a.field])
   })
 
-  it('revokes everything, and removes the index key last, when no session is in the family to keep', async () => {
+  it('revokes everything, and the index goes with its last field, when no session is in the family to keep', async () => {
     const fake = new FakeRedis()
     const a = seedSession(fake, 'a', 'fam-a')
     const b = seedSession(fake, 'b', 'fam-b')
@@ -242,8 +340,9 @@ describe('revokeOtherSessions', () => {
       ['del', b.accessKey],
       ['del', a.refreshKey],
       ['del', b.refreshKey],
-      ['hKeys', index],
-      ['del', index]
+      ['hDel', index, a.field],
+      ['hDel', index, b.field],
+      ['hKeys', index]
     ])
     expect(fake.keys()).toEqual([])
   })
@@ -281,14 +380,14 @@ describe('revokeOtherSessions', () => {
       ['hGet', b.refreshKey, 'accessKey'],
       ['del', b.accessKey],
       ['del', b.refreshKey],
-      ['hKeys', index],
       ['hDel', index, b.field],
+      ['hKeys', index],
       ['hGet', late?.refreshKey, 'familyId'],
       ['hGet', late?.refreshKey, 'accessKey'],
       ['del', late?.accessKey],
       ['del', late?.refreshKey],
-      ['hKeys', index],
-      ['hDel', index, late?.field]
+      ['hDel', index, late?.field],
+      ['hKeys', index]
     ])
     expect(Object.keys(fake.hash(index) ?? {})).toEqual([a.field])
   })
@@ -351,38 +450,49 @@ describe('logoutSession', () => {
   const refreshKey = keys.session(refreshToken)
   const accessKey = keys.session(accessToken)
   const index = keys.sessionIndex('7')
+  const family = keys.family('fam')
+  const tombstone = keys.tombstone(refreshToken)
 
-  function seed(fake: FakeRedis): void {
-    fake.seedHash(refreshKey, { adminId: '7', accessKey })
+  async function seed(fake: FakeRedis): Promise<void> {
+    fake.seedHash(refreshKey, { adminId: '7', familyId: 'fam', accessKey })
     fake.seedHash(accessKey, { adminId: '7' })
     fake.seedHash(index, { [sha(refreshToken)]: '1', [sha('refresh:other')]: '2' })
+    await fake.sAdd(family, [accessKey, refreshKey])
+    fake.calls = []
   }
 
-  it('ends both halves and the index field, in that order, and answers true', async () => {
+  it('ends both halves, the index field and the family, in that order, and answers true', async () => {
     const fake = new FakeRedis()
 
-    seed(fake)
+    await seed(fake)
 
     expect(await logoutSession(fake, keys, { prefixedRefreshToken: refreshToken, prefixedAccessToken: accessToken })).toBe(true)
     expect(fake.calls).toEqual([
       ['hGet', refreshKey, 'adminId'],
+      ['hGet', refreshKey, 'familyId'],
       ['hGet', refreshKey, 'accessKey'],
       ['del', accessKey],
       ['del', accessKey],
       ['del', refreshKey],
-      ['hDel', index, sha(refreshToken)]
+      ['hDel', index, sha(refreshToken)],
+      ['sMembers', family],
+      ['del', accessKey],
+      ['del', refreshKey],
+      ['sMembers', family],
+      ['del', family]
     ])
     expect(fake.hash(refreshKey)).toBeUndefined()
+    expect(fake.members(family)).toBeUndefined()
     expect(fake.hash(index)).toEqual({ [sha('refresh:other')]: '2' })
   })
 
   it('works without an access token to hand', async () => {
     const fake = new FakeRedis()
 
-    seed(fake)
+    await seed(fake)
 
     expect(await logoutSession(fake, keys, { prefixedRefreshToken: refreshToken })).toBe(true)
-    expect(fake.commands).toEqual(['hGet', 'hGet', 'del', 'del', 'hDel'])
+    expect(fake.commands.slice(0, 7)).toEqual(['hGet', 'hGet', 'hGet', 'del', 'del', 'hDel', 'sMembers'])
     expect(fake.hash(accessKey)).toBeUndefined()
   })
 
@@ -394,11 +504,117 @@ describe('logoutSession', () => {
     expect(await logoutSession(fake, keys, { prefixedRefreshToken: refreshToken, prefixedAccessToken: accessToken })).toBe(false)
     expect(fake.calls).toEqual([
       ['hGet', refreshKey, 'adminId'],
+      ['hGet', refreshKey, 'familyId'],
+      ['hGet', tombstone, 'familyId'],
       ['hGet', refreshKey, 'accessKey'],
       ['del', accessKey],
       ['del', refreshKey]
     ])
     expect(fake.hash(accessKey)).toBeUndefined()
+  })
+
+  it.each([
+    ['names no family', {}],
+    ['names an empty one', { familyId: '' }]
+  ])('ends a session that %s on its own, and answers true', async (_name, lineage) => {
+    const fake = new FakeRedis()
+
+    fake.seedHash(refreshKey, { adminId: '7', accessKey, ...lineage })
+
+    expect(await logoutSession(fake, keys, { prefixedRefreshToken: refreshToken })).toBe(true)
+    expect(fake.commands).not.toContain('sMembers')
+    expect(fake.hash(refreshKey)).toBeUndefined()
+  })
+
+  it('ends the family of a session that names no account, and answers true', async () => {
+    const fake = new FakeRedis()
+
+    fake.seedHash(refreshKey, { familyId: 'fam' })
+    await fake.sAdd(family, [refreshKey])
+    fake.calls = []
+
+    expect(await logoutSession(fake, keys, { prefixedRefreshToken: refreshToken })).toBe(true)
+    expect(fake.commands).not.toContain('hDel')
+    expect(fake.members(family)).toBeUndefined()
+  })
+
+  describe('against a rotation', () => {
+    const readClaims = () => Promise.resolve({})
+
+    async function twoLogins(fake: FakeRedis) {
+      const env = fakeEnv(fake)
+      const first = await createSession(fake, keys, { adminId: '7', claims: {}, rememberMe: false }, env)
+      const other = await createSession(fake, keys, { adminId: '7', claims: {}, rememberMe: false }, env)
+      const token = `refresh:${first.refreshToken}`
+      const rotate = async () =>
+        rotateSession(
+          fake,
+          keys,
+          { session: await resolveRefreshSession(fake, keys, { refreshToken: token, readClaims }, env) },
+          env
+        )
+
+      return { first, other, token, rotate }
+    }
+
+    const gone = (fake: FakeRedis, pair: { accessToken: string; refreshToken: string }): void => {
+      expect(fake.hash(keys.session(`access:${pair.accessToken}`))).toBeUndefined()
+      expect(fake.hash(keys.session(`refresh:${pair.refreshToken}`))).toBeUndefined()
+    }
+
+    it('ends the successor of a token that was already consumed, and no other login', async () => {
+      const fake = new FakeRedis()
+      const { first, other, token, rotate } = await twoLogins(fake)
+      const successor = await rotate()
+
+      expect(
+        await logoutSession(fake, keys, { prefixedRefreshToken: token, prefixedAccessToken: `access:${first.accessToken}` })
+      ).toBe(true)
+      gone(fake, successor)
+      expect(fake.hash(keys.session(`refresh:${other.refreshToken}`))).toBeDefined()
+      expect(fake.hash(keys.session(`access:${other.accessToken}`))).toBeDefined()
+    })
+
+    it('ends the successor of a rotation that runs after it has read the session and before it deletes it', async () => {
+      const fake = new FakeRedis()
+      const { token, rotate } = await twoLogins(fake)
+      let successor: { accessToken: string; refreshToken: string } | undefined
+      let reads = 0
+      const store = withOverrides(fake, {
+        hGet: async (key: string, field: string) => {
+          const value = await fake.hGet(key, field)
+
+          if ((reads += 1) === 2) successor = await rotate()
+
+          return value
+        }
+      })
+
+      await logoutSession(store, keys, { prefixedRefreshToken: token })
+
+      expect(successor).toBeDefined()
+      gone(fake, successor ?? { accessToken: '', refreshToken: '' })
+    })
+
+    it('finds the family in the tombstone when the token is consumed between its two reads of the session', async () => {
+      const fake = new FakeRedis()
+      const { token, rotate } = await twoLogins(fake)
+      let successor: { accessToken: string; refreshToken: string } | undefined
+      let reads = 0
+      const store = withOverrides(fake, {
+        hGet: async (key: string, field: string) => {
+          const value = await fake.hGet(key, field)
+
+          if ((reads += 1) === 1) successor = await rotate()
+
+          return value
+        }
+      })
+
+      expect(await logoutSession(store, keys, { prefixedRefreshToken: token })).toBe(true)
+      expect(successor).toBeDefined()
+      gone(fake, successor ?? { accessToken: '', refreshToken: '' })
+    })
   })
 })
 
@@ -427,6 +643,7 @@ describe('logoutAccessSession', () => {
       ['sMembers', family],
       ['del', accessKey],
       ['del', refreshKey],
+      ['sMembers', family],
       ['del', family],
       ['del', accessKey]
     ])

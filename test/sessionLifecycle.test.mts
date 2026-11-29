@@ -13,6 +13,7 @@ import {
   rotateSession,
   type SessionEnv
 } from '../src/session/lifecycle.mts'
+import { revokeAllSessions, revokeSessionFamily } from '../src/session/revoke.mts'
 import { fakeEnv, FakeRedis, withOverrides } from './support/fakeRedis.mts'
 
 const keys = createKeyspace('qpanel_dev:')
@@ -406,6 +407,51 @@ describe('resolveRefreshSession', () => {
       expect(fake.calls.some(([command, target]) => command === 'expire' && target === claim)).toBe(false)
     })
 
+    it('is given back when the account cannot be read, so the next attempt reaches the real answer', async () => {
+      const { fake, env } = setup()
+      const { refreshToken } = await login(fake, env)
+      const claim = keys.refreshClaim(refreshToken)
+      const failing = () => Promise.reject(new Error('database down'))
+
+      fake.calls = []
+
+      await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims: failing }, env)).rejects.toThrow(
+        'database down'
+      )
+      expect(fake.calls.at(-1)).toEqual(['del', claim])
+      expect(fake.value(claim)).toBeUndefined()
+      await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)).resolves.toMatchObject({
+        adminId: '7'
+      })
+    })
+
+    it('answers with the first error when giving it back fails too', async () => {
+      const { fake, env } = setup()
+      const { refreshToken } = await login(fake, env)
+      const failing = () => Promise.reject(new Error('database down'))
+
+      fake.failOn('del')
+
+      await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims: failing }, env)).rejects.toThrow(
+        'database down'
+      )
+      expect(fake.value(keys.refreshClaim(refreshToken))).toBe('1')
+    })
+
+    it('is never given back by the request that lost it', async () => {
+      const { fake, env } = setup()
+      const { refreshToken } = await login(fake, env)
+      const claim = keys.refreshClaim(refreshToken)
+
+      await resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)
+      await expect(resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)).rejects.toBeInstanceOf(
+        RefreshRaceRetryError
+      )
+
+      expect(fake.value(claim)).toBe('2')
+      expect(fake.commands).not.toContain('del')
+    })
+
     it('lets the token be claimed again once the grace window has passed', async () => {
       const { fake, env } = setup()
       const { refreshToken } = await login(fake, env)
@@ -466,6 +512,7 @@ describe('resolveRefreshSession', () => {
       expect(error).toBeInstanceOf(RefreshRefusedError)
       expect(error).toMatchObject({ reason: 'malformed', familyId: undefined })
       expect(readClaims).not.toHaveBeenCalled()
+      expect(fake.value(keys.refreshClaim('refresh:bad'))).toBeUndefined()
     })
 
     it('is accepted when every field is well-formed', async () => {
@@ -521,6 +568,7 @@ describe('resolveRefreshSession', () => {
       expect(fake.hash('member-1')).toBeUndefined()
       expect(fake.members(keys.family('fam'))).toBeUndefined()
       expect(readClaims).not.toHaveBeenCalled()
+      expect(fake.value(keys.refreshClaim('refresh:aged'))).toBeUndefined()
     })
   })
 
@@ -674,16 +722,40 @@ describe('rotateSession', () => {
   })
 
   describe('the lineage meter', () => {
-    it('refuses the twenty-first pair in an hour before anything is minted', async () => {
+    it('refuses the twenty-first pair in an hour before anything is minted, and gives the claim back', async () => {
       const { fake, env } = setup()
-      const { session } = await resolved(fake, env)
+      const { session, refreshToken, refreshKey } = await resolved(fake, env)
 
       fake.seedString(keys.rateLimit('refresh:family', uuid(1)), '20')
       fake.calls = []
 
       await expect(rotateSession(fake, keys, { session }, env)).rejects.toBeInstanceOf(RateLimitError)
       expect(fake.commands).not.toContain('hSet')
-      expect(fake.commands).not.toContain('del')
+      expect(fake.calls.filter(([command]) => command === 'del')).toEqual([['del', keys.refreshClaim(refreshToken)]])
+      expect(fake.hash(refreshKey)).toBeDefined()
+    })
+
+    it('answers the next attempt with the same refusal, never with a race nobody is running', async () => {
+      const { fake, env } = setup()
+      const { session, refreshToken } = await resolved(fake, env)
+
+      fake.seedString(keys.rateLimit('refresh:family', uuid(1)), '20')
+
+      await expect(rotateSession(fake, keys, { session }, env)).rejects.toBeInstanceOf(RateLimitError)
+
+      const again = await resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env)
+
+      await expect(rotateSession(fake, keys, { session: again }, env)).rejects.toBeInstanceOf(RateLimitError)
+    })
+
+    it('answers with the refusal when giving the claim back fails', async () => {
+      const { fake, env } = setup()
+      const { session } = await resolved(fake, env)
+
+      fake.seedString(keys.rateLimit('refresh:family', uuid(1)), '20')
+      fake.failOn('del')
+
+      await expect(rotateSession(fake, keys, { session }, env)).rejects.toBeInstanceOf(RateLimitError)
     })
 
     it('lets the twentieth through', async () => {
@@ -707,10 +779,10 @@ describe('rotateSession', () => {
       // The old access half is already gone by then: harmless, the client refreshes again with the refresh token that is left.
       ['the deletion of the old refresh key', 'del', 2, false]
     ] as const)(
-      'before the old refresh key is deleted (%s) leaves the old session and no new one',
+      'before the old refresh key is deleted (%s) leaves the old session, no new one and no claim',
       async (_name, command, nth, accessAlive) => {
         const { fake, env } = setup()
-        const { session, refreshKey, accessKey } = await resolved(fake, env)
+        const { session, refreshToken, refreshKey, accessKey } = await resolved(fake, env)
 
         fake.failOn(command, nth)
 
@@ -720,20 +792,56 @@ describe('rotateSession', () => {
         expect(fake.hash(accessKey) !== undefined).toBe(accessAlive)
         expect(fake.hash(keys.session(`access:${uuid(4)}`))).toBeUndefined()
         expect(fake.hash(keys.session(`refresh:${uuid(5)}`))).toBeUndefined()
+        expect(fake.value(keys.refreshClaim(refreshToken))).toBeUndefined()
       }
     )
 
-    it('after the old refresh key is deleted keeps the new pair: the caller has nothing else left', async () => {
+    it('after the old refresh key is deleted answers the new pair: the caller has nothing else left', async () => {
       const { fake, env } = setup()
-      const { session, refreshKey } = await resolved(fake, env)
+      const { session, refreshToken, refreshKey } = await resolved(fake, env)
 
       fake.failOn('hDel')
 
-      await expect(rotateSession(fake, keys, { session }, env)).rejects.toThrow('injected failure')
+      await expect(rotateSession(fake, keys, { session }, env)).resolves.toEqual({ accessToken: uuid(4), refreshToken: uuid(5) })
 
       expect(fake.hash(refreshKey)).toBeUndefined()
       expect(fake.hash(keys.session(`access:${uuid(4)}`))).toBeDefined()
       expect(fake.hash(keys.session(`refresh:${uuid(5)}`))).toBeDefined()
+      // the old token is consumed, so its claim has nothing left to guard and is not touched
+      expect(fake.value(keys.refreshClaim(refreshToken))).toBe('1')
+    })
+  })
+
+  describe('a session that was ended after it was resolved', () => {
+    it.each([
+      ['sign out everywhere or a password change', (fake: FakeRedis) => revokeAllSessions(fake, keys, '7')],
+      ['a family revocation', (fake: FakeRedis) => revokeSessionFamily(fake, keys, uuid(1))],
+      ['a deletion of the refresh key alone', (fake: FakeRedis) => fake.del(keys.session(`refresh:${uuid(3)}`))]
+    ])('by %s gets no successor: refused as missing, the new pair deleted', async (_name, revoke) => {
+      const { fake, env } = setup()
+      const { session, refreshKey } = await resolved(fake, env)
+
+      await revoke(fake)
+
+      const error = await rotateSession(fake, keys, { session }, env).catch((e: unknown) => e)
+
+      expect(error).toBeInstanceOf(RefreshRefusedError)
+      expect(error).toMatchObject({ reason: 'missing', familyId: undefined, adminId: undefined })
+      expect(fake.hash(refreshKey)).toBeUndefined()
+      expect(fake.hash(keys.session(`access:${uuid(4)}`))).toBeUndefined()
+      expect(fake.hash(keys.session(`refresh:${uuid(5)}`))).toBeUndefined()
+    })
+
+    it('between the write of the new pair and the deletion of the old key gets no successor either', async () => {
+      const { fake, env } = setup()
+      const { session, refreshKey } = await resolved(fake, env)
+
+      // the first `del` of the rotation retires the old access half: the revocation takes the refresh key just before it
+      fake.beforeCall('del', 1, () => void fake.del(refreshKey))
+
+      await expect(rotateSession(fake, keys, { session }, env)).rejects.toMatchObject({ reason: 'missing' })
+      expect(fake.hash(keys.session(`access:${uuid(4)}`))).toBeUndefined()
+      expect(fake.hash(keys.session(`refresh:${uuid(5)}`))).toBeUndefined()
     })
   })
 
@@ -751,6 +859,8 @@ describe('rotateSession', () => {
       refreshToken: 'refresh:old',
       claims: CLAIMS
     }
+
+    fake.seedHash(keys.session('refresh:old'), { adminId: '7' })
 
     const tokens = await rotateSession(fake, keys, { session })
     const accessTtl = fake.ttlOf(keys.session(`access:${tokens.accessToken}`)) ?? 0
