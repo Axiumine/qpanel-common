@@ -62,6 +62,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * A bare IPv6 address, which is how the services store one, in the brackets the builders work from; any other host as it
+ * is. Two colons are what tells it from a name with a port after it.
+ */
+function inBrackets(host: string): string {
+  return host.split(':').length > 2 && !host.startsWith('[') ? `[${host}]` : host
+}
+
 /** A DNS name, an IPv4 address or a bracketed IPv6 address. Not a name that starts with `-`, which a command line reads as an option. */
 function isHost(host: string): boolean {
   if (host.startsWith('[') && host.endsWith(']')) {
@@ -135,7 +143,7 @@ export function resolveConnection(input: ConnectionInput): ResolvedConnection {
   }
 
   for (const node of input.nodes) {
-    if (!isText(node.host) || !isHost(node.host)) {
+    if (!isText(node.host) || !isHost(inBrackets(node.host))) {
       throw new ConnectionInputError('Node host is not a valid host name or address')
     }
 
@@ -155,7 +163,7 @@ export function resolveConnection(input: ConnectionInput): ResolvedConnection {
     tls: Object.is(instance.tls, true),
     srvHost,
     params: instance.params,
-    nodes: [...input.nodes].sort((a, b) => a.position - b.position).map(({ host, port }) => ({ host, port })),
+    nodes: [...input.nodes].sort((a, b) => a.position - b.position).map(({ host, port }) => ({ host: inBrackets(host), port })),
     database: optionalText(input.database, 'Database name must be text or null'),
     username: requiredText(user.username, 'User name must be non-empty text'),
     hostPattern: optionalText(user.hostPattern, 'Host pattern must be text or null'),

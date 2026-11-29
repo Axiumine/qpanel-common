@@ -187,14 +187,84 @@ describe('MySQL outputs: the create script', () => {
   })
 
   it('grants the privileges that apply to one database on it, and the server ones on *.*, each privilege once', () => {
-    expect(script({ user: { roles: ['SELECT', 'RELOAD', 'SELECT', 'PROCESS', 'ALL PRIVILEGES', 'SHOW DATABASES'] } })).toBe(
+    expect(script({ user: { roles: ['SELECT', 'RELOAD', 'SELECT', 'PROCESS', 'INSERT', 'SHOW DATABASES'] } })).toBe(
       [
         'CREATE DATABASE `shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;',
         "CREATE USER 'app'@'%' IDENTIFIED BY 'xS3cret-Pw';",
-        "GRANT SELECT, ALL PRIVILEGES ON `shop`.* TO 'app'@'%';",
+        "GRANT SELECT, INSERT ON `shop`.* TO 'app'@'%';",
         "GRANT RELOAD, PROCESS, SHOW DATABASES ON *.* TO 'app'@'%';"
       ].join('\n')
     )
+  })
+
+  // `ALL PRIVILEGES` is a form of GRANT of its own in MySQL: in a list with anything else it is a syntax error (1064).
+  const grants = (overrides: Parameters<typeof connectionInput>[1]): string[] =>
+    script(overrides)
+      .split('\n')
+      .filter((line) => line.startsWith('GRANT '))
+
+  it.each([
+    ['alone', ['ALL PRIVILEGES'], ["GRANT ALL PRIVILEGES ON `shop`.* TO 'app'@'%';"]],
+    ['after another', ['SELECT', 'ALL PRIVILEGES'], ["GRANT ALL PRIVILEGES ON `shop`.* TO 'app'@'%';"]],
+    ['before another', ['ALL PRIVILEGES', 'SELECT', 'USAGE'], ["GRANT ALL PRIVILEGES ON `shop`.* TO 'app'@'%';"]],
+    [
+      'with GRANT OPTION',
+      ['GRANT OPTION', 'ALL PRIVILEGES', 'SELECT'],
+      ["GRANT ALL PRIVILEGES ON `shop`.* TO 'app'@'%' WITH GRANT OPTION;"]
+    ],
+    [
+      'with server privileges, which keep their own statement',
+      ['RELOAD', 'ALL PRIVILEGES', 'GRANT OPTION', 'PROCESS'],
+      ["GRANT ALL PRIVILEGES ON `shop`.* TO 'app'@'%' WITH GRANT OPTION;", "GRANT RELOAD, PROCESS ON *.* TO 'app'@'%';"]
+    ]
+  ])('writes ALL PRIVILEGES %s as the only privilege of the database', (_label, roles, expected) => {
+    expect(grants({ user: { roles } })).toEqual(expected)
+  })
+
+  it.each([
+    ['alone', ['ALL PRIVILEGES'], "GRANT ALL PRIVILEGES ON *.* TO 'app'@'%';"],
+    ['with others', ['SELECT', 'ALL PRIVILEGES', 'RELOAD'], "GRANT ALL PRIVILEGES ON *.* TO 'app'@'%';"],
+    ['with GRANT OPTION', ['ALL PRIVILEGES', 'GRANT OPTION'], "GRANT ALL PRIVILEGES ON *.* TO 'app'@'%' WITH GRANT OPTION;"]
+  ])('writes ALL PRIVILEGES %s as the only privilege of a management account', (_label, roles, expected) => {
+    expect(grants({ database: null, user: { roles } })).toEqual([expected])
+  })
+
+  it('lists GRANT OPTION like any privilege when ALL PRIVILEGES is not there', () => {
+    expect(grants({ user: { roles: ['SELECT', 'GRANT OPTION'] } })).toEqual([
+      "GRANT SELECT, GRANT OPTION ON `shop`.* TO 'app'@'%';"
+    ])
+    expect(grants({ database: null, user: { roles: ['GRANT OPTION'] } })).toEqual(["GRANT GRANT OPTION ON *.* TO 'app'@'%';"])
+  })
+
+  // In a database-level GRANT `_` and `%` are wildcards, inside backticks too.
+  it.each([
+    ['an underscore', 'client_1', 'client\\_1'],
+    ['two underscores', 'a_b_c', 'a\\_b\\_c'],
+    ['a percent sign', '100%', '100\\%'],
+    ['two percent signs', '%a%', '\\%a\\%'],
+    ['a backslash, which escapes them', 'a\\_b', 'a\\\\\\_b'],
+    ['two backslashes', 'a\\b\\', 'a\\\\b\\\\'],
+    ['a backtick beside an underscore', 'a`_b', 'a``\\_b']
+  ])('escapes %s in the database of a GRANT, and nowhere else', (_label, database, granted) => {
+    const lines = script({ database, user: { roles: ['SELECT'] } }).split('\n')
+
+    expect(lines[2]).toBe(`GRANT SELECT ON \`${granted}\`.* TO 'app'@'%';`)
+    expect(lines[0]).toContain(`CREATE DATABASE \`${database.replaceAll('`', '``')}\` CHARACTER SET`)
+    expect(script({ database, user: { roles: ['ALL PRIVILEGES'] } })).toContain(`ON \`${granted}\`.* TO`)
+    expect(script({ database, instance: { params: { noBackslashEscapes: true } }, user: { roles: ['SELECT'] } })).toContain(
+      `GRANT SELECT ON \`${granted}\`.* TO`
+    )
+  })
+
+  it('writes the database of a GRANT as it is for a server with partial_revokes on, which reads the name literally', () => {
+    const grant = (partialRevokes: unknown): string[] =>
+      grants({ database: 'client_%\\1', instance: { params: { partialRevokes } }, user: { roles: ['SELECT'] } })
+
+    expect(grant(true)).toEqual(["GRANT SELECT ON `client_%\\1`.* TO 'app'@'%';"])
+
+    for (const value of ['true', 1, false, null, undefined]) {
+      expect(grant(value), String(value)).toEqual(["GRANT SELECT ON `client\\_\\%\\\\1`.* TO 'app'@'%';"])
+    }
   })
 
   it('grants a management account every known privilege on *.*', () => {
@@ -432,7 +502,8 @@ describe.each([
         expect(statements).toHaveLength(4)
         expect(decodeSqlIdentifier(createDatabase?.[1] as string)).toBe(text)
         expect(createUser?.slice(1).map((value) => decodeSqlLiteral(value, dialect))).toEqual([text, text, text])
-        expect(decodeSqlIdentifier(grantDatabase?.[1] as string)).toBe(text)
+        // The database of a GRANT is a pattern: its wildcards and backslashes carry a backslash, and nothing else changes.
+        expect(decodeSqlIdentifier(grantDatabase?.[1] as string)).toBe(text.replace(/[\\_%]/g, '\\$&'))
         expect(grantDatabase?.slice(2).map((value) => decodeSqlLiteral(value, dialect))).toEqual([text, text])
         expect(grantServer?.slice(1).map((value) => decodeSqlLiteral(value, dialect))).toEqual([text, text])
         expect(created).toContain('-- not written, not a known MySQL privilege (entries: 1)')

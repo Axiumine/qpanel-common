@@ -7,6 +7,7 @@ import {
   jsObject,
   jsString,
   LETTERS_AND_DIGITS,
+  mysqlGrantDatabase,
   mysqlIdentifier,
   mysqlLiteral,
   shellQuote,
@@ -26,6 +27,23 @@ function nameParam(r: ResolvedConnection, key: string): string | null {
   const value = textParam(r.params, key)
 
   return value !== null && consistsOf(value, `${LETTERS_AND_DIGITS}_`) ? value : null
+}
+
+/**
+ * The `GRANT` of one scope, or `null` when it has no privilege. ⚠️ `ALL PRIVILEGES` is a form of its own in MySQL's
+ * grammar, never a member of a list (error 1064): it stands alone for the whole scope, and `GRANT OPTION`, which it does
+ * not include, follows as `WITH GRANT OPTION`.
+ */
+function grant(privileges: readonly string[], scope: string, account: string): string | null {
+  if (privileges.length === 0) {
+    return null
+  }
+
+  if (!privileges.includes('ALL PRIVILEGES')) {
+    return `GRANT ${privileges.join(', ')} ON ${scope} TO ${account};`
+  }
+
+  return `GRANT ALL PRIVILEGES ON ${scope} TO ${account}${privileges.includes('GRANT OPTION') ? ' WITH GRANT OPTION' : ''};`
 }
 
 function createScript(r: ResolvedConnection): string {
@@ -48,10 +66,10 @@ function createScript(r: ResolvedConnection): string {
       ? null
       : `CREATE DATABASE ${mysqlIdentifier(r.database)} CHARACTER SET ${charset}${collation === null ? '' : ` COLLATE ${collation}`};`,
     `CREATE USER ${account} IDENTIFIED BY ${literal(r.password ?? MASK)};`,
-    r.database === null || scoped.length === 0
+    r.database === null
       ? null
-      : `GRANT ${scoped.join(', ')} ON ${mysqlIdentifier(r.database)}.* TO ${account};`,
-    server.length === 0 ? null : `GRANT ${server.join(', ')} ON *.* TO ${account};`,
+      : grant(scoped, `${mysqlGrantDatabase(r.database, flagParam(r.params, 'partialRevokes'))}.*`, account),
+    grant(server, '*.*', account),
     unknown === 0 ? null : `-- not written, not a known MySQL privilege (entries: ${String(unknown)})`
   ])
 }

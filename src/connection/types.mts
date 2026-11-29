@@ -30,6 +30,9 @@ export class ConnectionInputError extends Error {
  * - `noBackslashEscapes` (MySQL, boolean, default `false`): the server runs with `NO_BACKSLASH_ESCAPES` in its `sql_mode`, so it
  *   reads a backslash in a string literal literally. When `true` the create script stops doubling backslashes; every other
  *   output is the same. Only the boolean `true` counts.
+ * - `partialRevokes` (MySQL, boolean, default `false`): the server runs with `partial_revokes` on, so it has no wildcards in
+ *   the database of a `GRANT`. When `true` the create script writes that name as it is, without a backslash before `_`, `%`
+ *   and `\`. Only the boolean `true` counts.
  */
 export interface InstanceDescription {
   readonly engine: DbEngine
@@ -42,7 +45,10 @@ export interface InstanceDescription {
   readonly params: Readonly<Record<string, unknown>>
 }
 
-/** One `db_instance_node`. The nodes are listed in `position` order, the first being the one a single-host output names. */
+/**
+ * One `db_instance_node`. The nodes are listed in `position` order, the first being the one a single-host output names.
+ * `host` is a DNS name, an IPv4 address or an IPv6 address, bare (as the services store it) or in brackets.
+ */
 export interface NodeDescription {
   readonly host: string
   readonly port: number

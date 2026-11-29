@@ -330,10 +330,35 @@ describe('Redis outputs: the database index and the key prefix', () => {
 describe('Redis outputs: the ACL script', () => {
   const acl = (overrides: Parameters<typeof connectionInput>[1]): string => outputById(build(overrides), 'redis.create').text
 
-  it('splits each rule on whitespace of any kind and any length, and writes each word once', () => {
-    expect(acl({ database: null, user: { roles: ['+@all   -@dangerous', '\t+get\t\t~key:*  ', 'on +@all', '+get'] } })).toBe(
-      'ACL SETUSER app on >xS3cret-Pw +@all -@dangerous +get ~key:*'
+  it('splits each rule on whitespace of any kind and any length, and writes every word, in order', () => {
+    expect(acl({ database: null, user: { roles: ['+@all   -@dangerous', '\t+get\t\t~key:*  ', '-get', '+get'] } })).toBe(
+      'ACL SETUSER app on >xS3cret-Pw +@all -@dangerous +get ~key:* -get +get'
     )
+  })
+
+  it('keeps every token of every selector: a repeated one closes its own selector or grants inside it', () => {
+    expect(splitRedisArguments(acl({ database: null, user: { roles: ['(+get ~a)', '(+set ~a)'] } }))?.slice(5)).toEqual([
+      '(+get',
+      '~a)',
+      '(+set',
+      '~a)'
+    ])
+    expect(
+      splitRedisArguments(acl({ database: 'cache', user: { roles: ['+get', '(~cache:* +set +get +ttl)'] } }))?.slice(5)
+    ).toEqual(['~cache:*', '+get', '(~cache:*', '+set', '+get', '+ttl)'])
+  })
+
+  it('does not write twice the on that a rule starts with, which the script has just written', () => {
+    expect(acl({ database: null, user: { roles: ['on ~app:* +@all -@dangerous'] } })).toBe(
+      'ACL SETUSER app on >xS3cret-Pw ~app:* +@all -@dangerous'
+    )
+    expect(acl({ database: null, user: { roles: ['  on  ', '+get'] } })).toBe('ACL SETUSER app on >xS3cret-Pw +get')
+  })
+
+  it('keeps an on anywhere else, where it can undo an off', () => {
+    expect(acl({ database: null, user: { roles: ['off', 'on'] } })).toBe('ACL SETUSER app on >xS3cret-Pw off on')
+    expect(acl({ database: null, user: { roles: ['on on'] } })).toBe('ACL SETUSER app on >xS3cret-Pw on')
+    expect(acl({ database: null, user: { roles: ['+get on'] } })).toBe('ACL SETUSER app on >xS3cret-Pw +get on')
   })
 
   it('writes a word that is not plain in double quotes, and leaves the bare characters of a rule bare', () => {

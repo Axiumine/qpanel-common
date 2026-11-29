@@ -68,14 +68,10 @@ function aclScript(r: ResolvedConnection): string {
     return '# ACL SETUSER is not written: a user name, password or key prefix with whitespace cannot be set through it'
   }
 
-  const tail = [
-    ...new Set([
-      'on',
-      `>${password}`,
-      ...(pattern === null ? [] : [pattern]),
-      ...rules.flatMap((rule) => rule.trim().split(/\s+/))
-    ])
-  ]
+  const words = rules.flatMap((rule) => rule.trim().split(/\s+/))
+  // Every word counts, in its order: a selector's `(` and `)` close their own group, and a later rule overrides an earlier
+  // one. The one repetition dropped is an `on` that opens the rules, right after the `on` written here.
+  const tail = ['on', `>${password}`, ...(pattern === null ? [] : [pattern]), ...(words[0] === 'on' ? words.slice(1) : words)]
 
   return joinLines([
     perNodeNote(r.topology),

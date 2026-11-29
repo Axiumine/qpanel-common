@@ -198,6 +198,46 @@ describe('PostgreSQL outputs', () => {
   })
 })
 
+describe('PostgreSQL outputs: a database name psql would read as a connection string', () => {
+  const args = (database: string): string[] => shellCall(outputById(build({ database }), 'postgres.psql').text, 'psql').args
+
+  it.each([
+    ['an equals sign', 'host=evil.example sslmode=disable'],
+    ['one equals sign', 'a=b'],
+    ['the postgresql scheme', 'postgresql://evil.example/shop'],
+    ['the postgres scheme', 'postgres://evil.example'],
+    ['an equals sign, a quote and a backslash', "x='\\"]
+  ])('hands a name with %s to psql as the value of dbname, which is never expanded', (_label, database) => {
+    const passed = args(database)
+
+    expect(passed.slice(0, 7)).toEqual(['-h', 'db1.example.test', '-p', '5432', '-U', 'app', '-d'])
+    expect(passed).toHaveLength(8)
+    expect(passed[7]?.startsWith('dbname=')).toBe(true)
+    expect(parseDsn(passed[7] as string)).toEqual({ dbname: database })
+  })
+
+  it.each(['shop', 'my shop', 'see postgres://x', 'x postgresql://y', 'postgres:', 'postgresql', 'dbname', "it's"])(
+    'passes %s as it is',
+    (database) => {
+      expect(args(database)[7]).toBe(database)
+    }
+  )
+
+  it('writes the command of such a name in one line, quoted once for the shell and once for libpq', () => {
+    expect(outputById(build({ database: 'host=evil.example' }), 'postgres.psql').text).toBe(
+      "PGPASSWORD='xS3cret-Pw' PGSSLMODE=disable psql -h 'db1.example.test' -p 5432 -U 'app' -d 'dbname='\\''host=evil.example'\\'''"
+    )
+  })
+
+  it('leaves the name as it is in every other output', () => {
+    const outputs = build({ database: 'a=b' })
+
+    expect(outputById(outputs, 'postgres.env').text).toContain("PGDATABASE='a=b'")
+    expect(outputById(outputs, 'postgres.pool').text).toContain('database: "a=b"')
+    expect(outputById(outputs, 'postgres.uri').text).toContain('/a%3Db?')
+  })
+})
+
 describe('PostgreSQL outputs: sslmode', () => {
   const mode = (overrides: Parameters<typeof connectionInput>[1]): string =>
     /sslmode=([^&]*)$/.exec(outputById(build(overrides), 'postgres.uri').text)?.[1] ?? 'none'
@@ -342,11 +382,15 @@ describe('PostgreSQL outputs: hostile text in the user, the password and the dat
       })
 
       // psql: the shell hands the program exactly the text, and the two variables it sets.
-      expect(shellCall(outputById(outputs, 'postgres.psql').text, 'psql')).toEqual({
-        args: ['-h', 'db1.example.test', '-p', '5432', '-U', text, '-d', text],
+      const psql = shellCall(outputById(outputs, 'postgres.psql').text, 'psql')
+      const database = psql.args.at(-1) as string
+
+      expect(psql).toEqual({
+        args: ['-h', 'db1.example.test', '-p', '5432', '-U', text, '-d', database],
         pgpassword: text,
         pgsslmode: 'disable'
       })
+      expect(text.includes('=') ? parseDsn(database) : { dbname: database }).toEqual({ dbname: text })
 
       // The snippet builds the pool with exactly the text.
       const pools: Record<string, unknown>[] = []

@@ -318,24 +318,39 @@ only for the output that never holds the password (`mongodb.mongosh-flags`, whic
 Escaping is the point of the module, and it is done per place the value lands: a URI percent-encodes user and password (also
 `! ' ( ) *`, which `encodeURIComponent` leaves bare); a shell command single-quotes (`'\''` for a quote); a JavaScript snippet uses
 `JSON.stringify` (plus U+2028 and U+2029); PostgreSQL doubles the quote of a literal (an `E'...'` string when there is a backslash)
-and the `"` of an identifier; MySQL doubles quote and backslash (not the backslash when `params.noBackslashEscapes` is `true`), and the backtick of an identifier; a libpq DSN single-quotes;
+and the `"` of an identifier; MySQL doubles quote and backslash (not the backslash when `params.noBackslashEscapes` is `true`), and the backtick of an identifier,
+and in the database of a `GRANT` puts a backslash before `_`, `%` and `\`; a libpq DSN single-quotes;
 `redis-cli` gets a double-quoted word with `\xHH` for control characters. Tests run the shell outputs through `bash`, the JavaScript
 ones through a fake driver, the env blocks through `eval`, and the SQL ones through a statement splitter, with quotes, backslashes,
 `$`, backticks, spaces, `@:/?#%`, Unicode and line breaks in the user, the password and the database.
 
 - Input it cannot write safely throws `ConnectionInputError` with a fixed message that names the field and never the value: no
-  node (a MongoDB DNS seed list apart), a host that is not a host name, an IPv4 or a bracketed IPv6 address, a port outside 1 to
+  node (a MongoDB DNS seed list apart), a host that is not a host name, an IPv4 or an IPv6 address, a port outside 1 to
   65535, an empty user name or password, text with a NUL or a lone surrogate.
+- A node's IPv6 address is taken bare (`2001:db8::5`, as the services store it) or in brackets: the builders put the brackets on
+  where an address has a port after it (URIs, seed lists) and leave them off where it stands alone (`-h`, `host:`, `PGHOST`). A
+  zone id is not taken.
 - A value an env file cannot carry (a quote or a line break) is not written: the line is a `#` comment that says so. The same goes
   for a Redis `ACL SETUSER` whose user name, password or key prefix has whitespace, and for a MySQL privilege or a Redis rule the
   catalogue does not accept: it is counted in a comment and never put in the SQL.
 - `instance.params` keys that are read (a value of another type is ignored): `authSource` (MongoDB), `sslmode` (PostgreSQL;
   `disable` for an instance without TLS and `require` for one with it, when absent), `db` (Redis index), `charset` and
-  `collation` (MySQL), and `noBackslashEscapes` (MySQL, boolean, default `false`).
+  `collation` (MySQL), and `noBackslashEscapes` and `partialRevokes` (MySQL, boolean, default `false`).
 - `params.noBackslashEscapes: true` says the MySQL server runs with `NO_BACKSLASH_ESCAPES` in its `sql_mode`, which makes it read a
   backslash in a string literal literally: the create script then stops doubling backslashes in the user name, the host pattern
   and the password (a quote is still doubled). Only the boolean `true` counts, and no other output changes. Left `false` on such a
   server, a password with a backslash is created with two.
+- In a MySQL database-level `GRANT` the database is a pattern, in backticks too, so the create script writes `client_1` as
+  `client\_1` there (`CREATE DATABASE` takes the name as it is): unescaped, the grant would reach `client11` as well.
+  `params.partialRevokes: true` says the server runs with `partial_revokes` on, which reads the name literally, and the script
+  then writes it unescaped. Only the boolean `true` counts.
+- `ALL PRIVILEGES` stands alone in a MySQL `GRANT` (in a list it is a syntax error): when the user holds it, the statement of each
+  scope that has it names nothing else and ends with `WITH GRANT OPTION` if the user holds `GRANT OPTION`. The server privileges
+  keep their own `ON *.*` statement.
+- `psql -d` reads a database name with a `=`, or one that starts with `postgresql://` or `postgres://`, as a connection string
+  that can name another server: the `psql` command passes such a name as `-d 'dbname=...'`.
+- A Redis ACL rule is written word for word, in order, repetitions included (a selector's `(...)` needs each of its words); only
+  an `on` that opens the rules is dropped, because the script has just written one.
 - ACLs are per node in Redis and are not replicated, so the create script of a `cluster` topology opens with a `#` comment that
   says to run it on every node (replicas included), and that of a `sentinel` topology says to run it on the master and on every
   replica. Other topologies have no such line, and neither has a script that refuses the ACL.

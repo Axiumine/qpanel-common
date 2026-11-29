@@ -90,6 +90,16 @@ export function mysqlIdentifier(value: string): string {
   return `\`${value.replaceAll('`', '``')}\``
 }
 
+/**
+ * The database of a database-level `GRANT`, which MySQL reads as a pattern, backticks or not: `_` and `%` are wildcards
+ * there, so a grant on `client_1` would reach `client11` too. Each of them, and the backslash that escapes them, gets a
+ * backslash before the identifier is quoted. With `partial_revokes` on, the server has no wildcards and reads the name as
+ * it is written. Only a `GRANT` takes this: `CREATE DATABASE` names one database.
+ */
+export function mysqlGrantDatabase(value: string, partialRevokes: boolean): string {
+  return mysqlIdentifier(partialRevokes ? value : value.replace(/[\\_%]/g, '\\$&'))
+}
+
 const DSN_BARE_CHARACTERS = `${LETTERS_AND_DIGITS}_.-`
 
 /** The value of a libpq `key=value` pair: bare when it is plain, otherwise single-quoted with `\` and `'` backslash-escaped. */

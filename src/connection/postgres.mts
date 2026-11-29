@@ -29,6 +29,17 @@ function sslMode(r: ResolvedConnection): string {
   return SSL_MODES.find((mode) => mode === r.params['sslmode']) ?? (r.tls ? 'require' : 'disable')
 }
 
+/**
+ * The value of `psql -d`. ⚠️ libpq reads a database name that holds a `=`, or starts with its URI scheme, as a whole
+ * connection string, whose keys override `-h`, `-p` and `PGSSLMODE`, with the password still offered. Such a name is passed
+ * as the value of `dbname`, which is not expanded again.
+ */
+function psqlDatabase(name: string): string {
+  const expanded = name.includes('=') || name.startsWith('postgresql://') || name.startsWith('postgres://')
+
+  return expanded ? `dbname=${dsnValue(name)}` : name
+}
+
 function createScript(r: ResolvedConnection): string {
   const user = pgIdentifier(r.username)
   const attributes = [
@@ -64,7 +75,7 @@ export function postgresOutputs(r: ResolvedConnection): ConnectionOutput[] {
     `password=${dsnValue(password)}`,
     `sslmode=${mode}`
   ].join(' ')
-  const psql = `PGPASSWORD=${shellQuote(password)} PGSSLMODE=${mode} psql -h ${shellQuote(bareHost(host))} -p ${String(port)} -U ${shellQuote(r.username)} -d ${shellQuote(database)}`
+  const psql = `PGPASSWORD=${shellQuote(password)} PGSSLMODE=${mode} psql -h ${shellQuote(bareHost(host))} -p ${String(port)} -U ${shellQuote(r.username)} -d ${shellQuote(psqlDatabase(database))}`
   const env = joinLines([
     envAssignment('PGHOST', bareHost(host)),
     envAssignment('PGPORT', String(port)),

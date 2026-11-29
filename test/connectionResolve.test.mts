@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { buildConnectionOutputs } from '../src/connection/outputs.mts'
 import { primaryNode, resolveConnection, type ResolvedConnection, textParam } from '../src/connection/resolve.mts'
 import { ConnectionInputError, MASK } from '../src/connection/types.mts'
 import { connectionInput } from './support/connection.mts'
@@ -193,13 +194,39 @@ describe('resolveConnection: what it refuses', () => {
     ['an unopened bracket', '::1]'],
     ['text after a bracketed address', '[::1]x'],
     ['text before a bracketed address', 'x[::1]'],
-    ['a bare IPv6 address', '::1']
+    ['a port after a bracketed address', '[::1]:5432'],
+    ['a bare IPv6 address with a letter past f', '::g'],
+    ['a bare IPv6 address with a zone id', 'fe80::1%eth0'],
+    ['a bare IPv6 address with a space', ':: 1'],
+    ['two colons around a name', 'db:x:1'],
+    ['a name and a port made of hex digits', 'db:54']
   ])('%s as a node host', (_label, host) => {
     expectInputError(
       () => resolveConnection(connectionInput('postgres', { nodes: [{ host, port: 5432, position: 0 }] })),
       NODE_HOST_MESSAGE
     )
   })
+
+  it.each(['::', '::1', '2001:db8::1', '::ffff:10.0.0.1', 'ABCD::1', '1:2:3:4:5:6:7:8'])(
+    'takes the bare IPv6 address %s, as the services store it, and puts it in brackets',
+    (host) => {
+      expect(resolveConnection(connectionInput('postgres', { nodes: [{ host, port: 5432, position: 0 }] })).nodes).toEqual([
+        { host: `[${host}]`, port: 5432 }
+      ])
+    }
+  )
+
+  it.each(['mongodb', 'postgres', 'mysql', 'redis'] as const)(
+    'writes for a bare IPv6 node of %s what it writes for the bracketed one',
+    (engine) => {
+      for (const topology of ['standalone', 'cluster', 'sentinel', 'replica_set'] as const) {
+        const outputs = (host: string): unknown =>
+          buildConnectionOutputs(connectionInput(engine, { instance: { topology }, nodes: [{ host, port: 7000, position: 0 }] }))
+
+        expect(outputs('2001:db8::5')).toEqual(outputs('[2001:db8::5]'))
+      }
+    }
+  )
 
   it('a node host that is not text', () => {
     expectInputError(
