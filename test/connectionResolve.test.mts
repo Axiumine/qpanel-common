@@ -192,6 +192,8 @@ describe('resolveConnection: what it refuses', () => {
     ['an IPv6 address with a space', '[:: 1]'],
     ['an unclosed bracket', '[::1'],
     ['an unopened bracket', '::1]'],
+    // one colon, so it is not taken for a bare IPv6 address: only the missing `[` refuses it
+    ['an unopened bracket after one colon', 'x:1]'],
     ['text after a bracketed address', '[::1]x'],
     ['text before a bracketed address', 'x[::1]'],
     ['a port after a bracketed address', '[::1]:5432'],
