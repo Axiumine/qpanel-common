@@ -432,6 +432,9 @@ parent workspace (a fresh `yarn install` also does it).
 
 The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Never lower a threshold or remove a gate.
 
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
+trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+
 **The session integration tests need a Redis cluster** (`test/integration/`), reached as the ACL user `qpanel_dev` through
 `REDIS_DB1..3_HOST` / `_PORT`, `REDIS_USERNAME` and `REDIS_PASSWORD` (see `env.example`; the workspace's shared env file carries them). A
 guard refuses any other user. Each test file gets its own prefix `qpanel_dev:test:<run id>:` and deletes the keys it wrote, so
