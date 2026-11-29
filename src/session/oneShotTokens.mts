@@ -64,34 +64,71 @@ export async function deleteSetupToken(store: Pick<OneShotStore, 'del'>, keys: K
 }
 
 /**
- * Mints an email-change token for `newEmail`, stores the address at `<prefix>email-change:<sha256(token)>` for 24 hours
- * and answers the raw token, for the link mailed to the new address (ADR-009). ⚠️ **The key is the digest**: a read of the
- * keyspace yields nothing that confirms a change. Several tokens can be pending at once; each lives and dies on its own.
+ * A pending email change: the address it moves the admin to, and the state of the `admin` row it was asked against. The
+ * token proves a request made with the password that was current then, for the address that was current then. The side that
+ * confirms applies it only while the row still says both, so that a password change or another email change made meanwhile
+ * ends it.
+ */
+export interface PendingEmailChange {
+  /** The address the change moves the admin to. */
+  newEmail: string
+  /** `admin.email` when the change was requested. */
+  oldEmail: string
+  /** `admin.password_changed_at` when the change was requested. */
+  passwordChangedAt: Date
+}
+
+/**
+ * Mints an email-change token, stores `change` as JSON at `<prefix>email-change:<sha256(token)>` for 24 hours and answers
+ * the raw token, for the link mailed to the new address (ADR-009). ⚠️ **The key is the digest**: a read of the keyspace
+ * yields nothing that confirms a change. Several tokens can be pending at once; each lives and dies on its own.
+ *
+ * The three fields are stored and nothing else of `change`. An invalid `passwordChangedAt` throws `RangeError` and stores
+ * nothing.
  */
 export async function issueEmailChangeToken(
   store: Pick<OneShotStore, 'set'>,
   keys: Keyspace,
-  newEmail: string,
+  change: PendingEmailChange,
   random?: RandomBytes
 ): Promise<string> {
   const token = generateOneShotToken(random)
+  const { newEmail, oldEmail, passwordChangedAt } = change
+  const value = JSON.stringify({ newEmail, oldEmail, passwordChangedAt: passwordChangedAt.toISOString() })
 
-  await store.set(keys.emailChange(token), newEmail, { expiration: { type: 'EX', value: EMAIL_CHANGE_TTL_SECONDS } })
+  await store.set(keys.emailChange(token), value, { expiration: { type: 'EX', value: EMAIL_CHANGE_TTL_SECONDS } })
 
   return token
 }
 
+/** The stored text as a pending change, or `null` for anything else: the bare address that 0.4.0 stored among it. */
+function parseEmailChange(text: string): PendingEmailChange | null {
+  try {
+    const { newEmail, oldEmail, passwordChangedAt } = JSON.parse(text) as Record<string, unknown>
+
+    if (typeof newEmail !== 'string' || typeof oldEmail !== 'string' || typeof passwordChangedAt !== 'string') return null
+
+    const changedAt = new Date(passwordChangedAt)
+
+    return Number.isNaN(changedAt.getTime()) ? null : { newEmail, oldEmail, passwordChangedAt: changedAt }
+  } catch {
+    return null
+  }
+}
+
 /**
- * The address a pending email change names, or `null` when the token is unknown, used or expired. ⚠️ **It does not
- * consume the token** (ADR-009: look it up, update the row, then delete the key): a failed update does not burn it. The
- * caller calls `deleteEmailChangeToken` once the row is updated.
+ * The pending email change a token names, or `null` when the token is unknown, used or expired, or what is stored is not a
+ * pending change. ⚠️ **It does not consume the token** (ADR-009: look it up, update the row, then delete the key): a
+ * failed update does not burn it. The caller compares `oldEmail` and `passwordChangedAt` with the `admin` row it holds
+ * locked, and calls `deleteEmailChangeToken` once the row is updated.
  */
 export async function readEmailChangeToken(
   store: Pick<OneShotStore, 'get'>,
   keys: Keyspace,
   token: string
-): Promise<string | null> {
-  return (await store.get(keys.emailChange(token))) ?? null
+): Promise<PendingEmailChange | null> {
+  // A miss is `null`, which reads as no pending change like every other text that is not one.
+  return parseEmailChange(String(await store.get(keys.emailChange(token))))
 }
 
 /** Deletes a pending email change. Called once the `admin` row carries the new address. */

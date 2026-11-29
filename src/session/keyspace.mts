@@ -62,7 +62,7 @@ export interface Keyspace {
   rateLimit(bucket: string, identity: string): string
   /** `<prefix>setup-token`: the SHA-256 of the first-run setup token (ADR-008). */
   setupToken(): string
-  /** `<prefix>email-change:<sha256 of the token>`: the new address a pending email change names (ADR-009). */
+  /** `<prefix>email-change:<sha256 of the token>`: a pending email change, `PendingEmailChange` as JSON (ADR-009). */
   emailChange(token: string): string
   /** `<prefix>keygrip`: the wrapped Keygrip key set. The only key that has no TTL. */
   keygrip(): string

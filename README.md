@@ -148,8 +148,14 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `emailChange` 5 per hour, `passwordChange` 10 per admin per hour (counted before the password is looked at), `emailConfirm` 20 per client address per hour.
   `assertUnderRateLimit` throws `RateLimitError`.
 - **One-shot tokens.** The first-run setup token (`issueSetupToken` mints it, the service prints it once; Redis holds its SHA-256
-  for a week) and the email-change token (`email-change:<sha256>` holds the new address for 24 h). Neither check consumes the
+  for a week) and the email-change token (`email-change:<sha256>` holds the pending change for 24 h). Neither check consumes the
   token: the caller deletes it after its database write commits.
+- **A pending email change is bound to the admin it was asked against.** `issueEmailChangeToken(redis, keys, { newEmail, oldEmail,
+  passwordChangedAt })` takes the row's `email` and `password_changed_at` of the moment of the request, and
+  `readEmailChangeToken(redis, keys, token)` hands the three back (`passwordChangedAt` as a `Date`), or `null`: unknown, used,
+  expired, or a stored value of another shape, the bare address of 0.4.0 included. ⚠️ **The confirming service refuses the change
+  unless the row, read under its lock, still holds `oldEmail` and `passwordChangedAt`** (compare the times by `getTime()`): that
+  is what ends a pending link when the password or the address changes meanwhile.
 - **Keygrip keys** (`session/keygrip`): the array of cookie-signing keys lives wrapped (AES-256-GCM, the version as AAD) under the
   `KEYGRIP_KEK` of each service. `KEYGRIP_ALGORITHM` (`'sha512'`) is the algorithm every service signs and verifies the cookie with
   (`new Keygrip(keys, KEYGRIP_ALGORITHM)`): a name, so this package does not depend on `keygrip`. `readKek(value)`, `readKeygrip`,
@@ -177,7 +183,7 @@ move together with another is written `<REDIS_KEY>{<group>}:<rest>` and goes in 
 | `<P>idx:<adminId>` | hash | field `<d('refresh:<uuid>')>` = `originalLogin`, one per live refresh session; **each field has its own TTL** (the cap left) | 30 days, reissued |
 | `<P>rl:<bucket>:<d(identity)>` | string | a rate-limit counter | the bucket's window |
 | `<P>setup-token` | string | the SHA-256 of the first-run setup token | 7 days |
-| `<P>email-change:<d(token)>` | string | the new email address | 24 h |
+| `<P>email-change:<d(token)>` | string | JSON: `newEmail`, `oldEmail`, `passwordChangedAt` (ISO 8601) | 24 h |
 | `<P>keygrip` | hash | `version`, `wrapped` (base64 of `iv ‖ tag ‖ ciphertext`), `fp` (12 hex of the SHA-256 of the key ids) | **none** |
 
 Integration tests add `test:<run id>:` after `<P>` (`qpanel_dev:test:<run id>:`), and the helpers refuse any other shape.

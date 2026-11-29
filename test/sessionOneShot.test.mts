@@ -116,47 +116,103 @@ describe('setup token', () => {
 })
 
 describe('email-change token', () => {
-  it('stores the address under the digest of the token for 24 hours', async () => {
+  const changedAt = new Date('2026-11-29T08:15:30.123Z')
+  const change = (newEmail: string) => ({ newEmail, oldEmail: 'old@example.com', passwordChangedAt: changedAt })
+  const stored = (newEmail: string): string =>
+    `{"newEmail":"${newEmail}","oldEmail":"old@example.com","passwordChangedAt":"2026-11-29T08:15:30.123Z"}`
+
+  it('stores the change and the admin state it was issued against under the digest of the token for 24 hours', async () => {
     const fake = new FakeRedis()
-    const token = await issueEmailChangeToken(fake, keys, 'new@example.com', fixed(7))
+    const token = await issueEmailChangeToken(fake, keys, change('new@example.com'), fixed(7))
     const key = `qpanel_dev:email-change:${sha(token)}`
 
-    expect(fake.calls).toEqual([['set', key, 'new@example.com', { expiration: { type: 'EX', value: 86_400 } }]])
+    expect(fake.calls).toEqual([['set', key, stored('new@example.com'), { expiration: { type: 'EX', value: 86_400 } }]])
     expect(fake.ttlOf(key)).toBe(86_400)
     expect(fake.keys().join()).not.toContain(token)
+  })
+
+  it('stores the three fields and nothing else the caller handed over', async () => {
+    const fake = new FakeRedis()
+    const row = { ...change('new@example.com'), passwordHash: 'a stored hash' }
+    const token = await issueEmailChangeToken(fake, keys, row, fixed(12))
+
+    expect(fake.value(keys.emailChange(token))).toBe(stored('new@example.com'))
+  })
+
+  it('refuses to issue against a password-changed time that is no time, and stores nothing', async () => {
+    const fake = new FakeRedis()
+    const invalid = { ...change('new@example.com'), passwordChangedAt: new Date('never') }
+
+    await expect(issueEmailChangeToken(fake, keys, invalid)).rejects.toThrow(RangeError)
+    expect(fake.calls).toEqual([])
   })
 
   it('mints a random token by default', async () => {
     const fake = new FakeRedis()
 
-    expect(await issueEmailChangeToken(fake, keys, 'new@example.com')).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(await issueEmailChangeToken(fake, keys, change('new@example.com'))).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
 
-  it('reads the address without consuming the token, and null for an unknown one', async () => {
+  it('reads the pending change without consuming the token, and null for an unknown one', async () => {
     const fake = new FakeRedis()
-    const token = await issueEmailChangeToken(fake, keys, 'new@example.com', fixed(8))
+    const token = await issueEmailChangeToken(fake, keys, change('new@example.com'), fixed(8))
 
-    expect(await readEmailChangeToken(fake, keys, token)).toBe('new@example.com')
-    expect(await readEmailChangeToken(fake, keys, token)).toBe('new@example.com')
+    expect(await readEmailChangeToken(fake, keys, token)).toEqual(change('new@example.com'))
+    expect(await readEmailChangeToken(fake, keys, token)).toStrictEqual(change('new@example.com'))
     expect(await readEmailChangeToken(fake, keys, 'unknown')).toBeNull()
+  })
+
+  it('reads null from a store that answers nothing at all', async () => {
+    expect(await readEmailChangeToken({ get: () => Promise.resolve(undefined) }, keys, 'unknown')).toBeNull()
+  })
+
+  const whole = { newEmail: 'new@example.com', oldEmail: 'old@example.com', passwordChangedAt: '2026-11-29T08:15:30.123Z' }
+
+  it.each([
+    ['the bare address 0.4.0 stored', 'new@example.com'],
+    ['an empty string', ''],
+    ['JSON null', 'null'],
+    ['a JSON number', '5'],
+    ['a JSON string', '"new@example.com"'],
+    ['no new address', JSON.stringify({ ...whole, newEmail: undefined })],
+    ['a new address that is not text', JSON.stringify({ ...whole, newEmail: 5 })],
+    ['no old address', JSON.stringify({ ...whole, oldEmail: undefined })],
+    ['an old address that is not text', JSON.stringify({ ...whole, oldEmail: null })],
+    ['no password-changed time', JSON.stringify({ ...whole, passwordChangedAt: undefined })],
+    ['a password-changed time that is a number', JSON.stringify({ ...whole, passwordChangedAt: 5 })],
+    ['a password-changed time that is no time', JSON.stringify({ ...whole, passwordChangedAt: 'never' })]
+  ])('refuses a stored value with %s', async (_name, value) => {
+    const fake = new FakeRedis()
+
+    fake.seedString(keys.emailChange('t'), value)
+
+    expect(await readEmailChangeToken(fake, keys, 't')).toBeNull()
+  })
+
+  it('reads a whole stored value, and hands over its three fields only', async () => {
+    const fake = new FakeRedis()
+
+    fake.seedString(keys.emailChange('t'), JSON.stringify({ ...whole, extra: 'x' }))
+
+    expect(await readEmailChangeToken(fake, keys, 't')).toStrictEqual(change('new@example.com'))
   })
 
   it('keeps several pending tokens apart and deletes one at a time', async () => {
     const fake = new FakeRedis()
-    const a = await issueEmailChangeToken(fake, keys, 'a@example.com', fixed(9))
-    const b = await issueEmailChangeToken(fake, keys, 'b@example.com', fixed(10))
+    const a = await issueEmailChangeToken(fake, keys, change('a@example.com'), fixed(9))
+    const b = await issueEmailChangeToken(fake, keys, change('b@example.com'), fixed(10))
 
     fake.calls = []
     await deleteEmailChangeToken(fake, keys, a)
 
     expect(fake.calls).toEqual([['del', `qpanel_dev:email-change:${sha(a)}`]])
     expect(await readEmailChangeToken(fake, keys, a)).toBeNull()
-    expect(await readEmailChangeToken(fake, keys, b)).toBe('b@example.com')
+    expect(await readEmailChangeToken(fake, keys, b)).toEqual(change('b@example.com'))
   })
 
   it('expires after 24 hours', async () => {
     const fake = new FakeRedis()
-    const token = await issueEmailChangeToken(fake, keys, 'new@example.com', fixed(11))
+    const token = await issueEmailChangeToken(fake, keys, change('new@example.com'), fixed(11))
 
     fake.advance(86_401_000)
 
