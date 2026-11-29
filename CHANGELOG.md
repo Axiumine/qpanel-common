@@ -8,9 +8,30 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+Released by pushing the tag `v0.5.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+### Added
+
+- **`connection/types`: `params.partialRevokes`** (MySQL, boolean, default `false`), for a server that runs with `partial_revokes` on and so reads the database of a `GRANT` literally.
+
 ### Changed
 
+- **Breaking: `session/oneShotTokens`, the email-change token carries the admin state it was issued against.** `issueEmailChangeToken(store, keys, { newEmail, oldEmail, passwordChangedAt }, random?)` takes the new type `PendingEmailChange` instead of the new address, stores it as JSON and throws `RangeError` for an invalid date. `readEmailChangeToken` answers `PendingEmailChange | null` instead of the address. The confirming service refuses the change unless the `admin` row, read under its lock, still holds `oldEmail` and `passwordChangedAt`. A stored value of any other shape, the bare address of 0.4.0 included, reads as `null`: a link mailed before the upgrade no longer works.
+- **`session/revoke`: `logoutSession` ends the whole login of a refresh token**, not only the session it names: it also revokes the token's family, found in the refresh hash or, for a token that was already rotated, in its tombstone, and answers `true` for such a token too. Its store is now `Pick<SessionStore, 'hGet' | 'sMembers' | 'del' | 'hDel'>`: **`sMembers` is new**.
+- **`session/revoke`: the revocations send other commands.** `revokeAllSessions` and `revokeOtherSessions` never `del` the account index: each revoked field is `hDel`ed after its session, so a login indexed meanwhile stays listed (Redis drops the empty hash). `revokeSessionFamily` reads the set again after its deletions, at most `REVOKE_INDEX_REREAD_ATTEMPTS` rounds, revokes what a rotation filed meanwhile, and keeps the family key if members are still appearing when the rounds run out.
+- **`session/lifecycle`: `rotateSession` refuses a session that ended after it was resolved.** When the deletion of the old refresh key finds nothing, the new pair is deleted and `RefreshRefusedError('missing')` is thrown.
 - Repo plumbing, **ships no change to `dist/`**: in a linked git worktree without its own env file, the hooks, `qodana.sh` and the tests read the main working tree's (ADR-029); the commit hook's secret guard also refuses a literal password or URL of the backup role (ADR-030).
+
+### Fixed
+
+- **`session/lifecycle`: a refresh that is refused or fails before the old token is consumed gives its claim back** (`resolveRefreshSession` and `rotateSession`: a failed `readClaims`, the `refreshFamily` limit, a store error), so the next attempt gets the real answer instead of `RefreshRaceRetryError` for ten seconds.
+- **`session/lifecycle`: a failure after the old token is consumed no longer loses the new pair**: `rotateSession` answers the tokens when removing the consumed token's index field fails.
+- **MySQL create script**: `_`, `%` and `\` are escaped in the database of a database-level `GRANT`, which MySQL reads as a pattern (a grant on `client_1` reached `client11`); `ALL PRIVILEGES` is written alone, with `WITH GRANT OPTION` when held, instead of inside a privilege list, which is a syntax error.
+- **Node hosts**: a bare IPv6 address, the form the services store, is accepted and bracketed where needed, instead of throwing `ConnectionInputError`.
+- **`psql` command**: a database name that libpq would read as a connection string (a `=`, or a `postgresql://` or `postgres://` start) is passed as `-d 'dbname=...'`, so it cannot redirect the connection and the password.
+- **Redis create script**: the words of the ACL rules are no longer deduplicated, which broke selectors and dropped repeats that change what a user may do; only an `on` opening the rules is left out.
 
 ## [0.4.0] - 2026-11-28
 
