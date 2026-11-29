@@ -8,6 +8,10 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+### Changed
+
+- Repo plumbing, **ships no change to `dist/`**: in a linked git worktree without its own env file, the hooks, `qodana.sh` and the tests read the main working tree's (ADR-029); the commit hook's secret guard also refuses a literal password or URL of the backup role (ADR-030).
+
 ## [0.4.0] - 2026-11-28
 
 Released by pushing the tag `v0.4.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
