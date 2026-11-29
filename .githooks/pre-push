@@ -36,7 +36,13 @@
 # hint, so the gate disappears without failing. ./scripts/hooks-drift-check.sh checks it.
 set -euo pipefail
 
+# Where this working tree's env file is (ADR-029). Sourced before the `cd`, while a relative hook path still resolves.
+# shellcheck source=env-file.sh
+. "$(dirname "${BASH_SOURCE[0]}")/env-file.sh"
+
 cd "$(git rev-parse --show-toplevel)"
+# This tree's env file, or the main working tree's for a linked worktree without one: a path, never a value.
+ENV_FILE="$(qpanel_env_file .env "$PWD")"
 
 # ---------------------------------------------------------------------------
 # Pre-scaffold mode. A package repo with no package.json yet has nothing for the
@@ -557,10 +563,10 @@ docker image inspect "$LINTER" > /dev/null 2>&1 ||
 
 # Metadata check only — the value is never read here. qodana.sh loads the token
 # into the process env without printing it.
-{ [ -f ".env" ] && grep -q '^[[:space:]]*QODANA_TOKEN=' ".env"; } ||
-	push_block "no QODANA_TOKEN in .env — Qodana 2023.2+ refuses to start without it." \
+{ [ -f "$ENV_FILE" ] && grep -q '^[[:space:]]*QODANA_TOKEN=' "$ENV_FILE"; } ||
+	push_block "no QODANA_TOKEN in $ENV_FILE — Qodana 2023.2+ refuses to start without it." \
 		'# get a project token from https://qodana.cloud, then:' \
-		"echo 'QODANA_TOKEN=<token>' >> .env"
+		"echo 'QODANA_TOKEN=<token>' >> $ENV_FILE"
 
 echo "pre-push [8/8]: enforcing the Qodana gate ($LINTER)…"
 

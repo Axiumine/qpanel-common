@@ -95,6 +95,10 @@ refused. Tests make their files under `os.tmpdir()` and remove them; none uses a
 ⚠️ **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
 `SKIP_QODANA=1` skips that gate only, and says so. Never read or print `.env`.
 
+⚠️ **A linked worktree needs no env file of its own** (parent ADR-029): when it has no `.env`, the hooks, `qodana.sh` and the tests
+read the one of this repo's main working tree (`.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Nothing is copied, and a
+file in the worktree wins.
+
 ## Version control
 
 Parent rules apply: never commit on `main`, branch `git switch -c <type>/<slug>`, commit with `<type>(<scope>): <subject>` (AI commits

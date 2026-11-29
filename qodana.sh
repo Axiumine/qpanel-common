@@ -16,16 +16,21 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-if [[ ! -f .env ]]; then
-	echo "qodana.sh: .env not found next to this script" >&2
+# This tree's env file; a linked worktree without one reads the main working tree's (ADR-029).
+# shellcheck source=.githooks/env-file.sh
+. .githooks/env-file.sh
+ENV_FILE="$(qpanel_env_file .env "$PWD")"
+
+if [[ ! -f $ENV_FILE ]]; then
+	echo "qodana.sh: $ENV_FILE not found (no env file next to this script, nor in a main working tree)" >&2
 	exit 1
 fi
 
 # Read QODANA_TOKEN only. Take everything after the first '=', strip one optional
 # layer of surrounding single/double quotes. Never echo the value.
-QODANA_TOKEN="$(grep -E '^[[:space:]]*QODANA_TOKEN[[:space:]]*=' .env | tail -n1 | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'\$//")"
+QODANA_TOKEN="$(grep -E '^[[:space:]]*QODANA_TOKEN[[:space:]]*=' "$ENV_FILE" | tail -n1 | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'\$//")"
 if [[ -z "${QODANA_TOKEN:-}" ]]; then
-	echo "qodana.sh: QODANA_TOKEN missing or empty in .env" >&2
+	echo "qodana.sh: QODANA_TOKEN missing or empty in $ENV_FILE" >&2
 	exit 1
 fi
 export QODANA_TOKEN
