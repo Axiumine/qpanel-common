@@ -17,7 +17,7 @@ import {
 const PASSWORD = 'xS3cret-Pw'
 // The last line of a create script that names a database: fixed text, written out here so that a change to it shows.
 const DATABASE_NOTE = "// MongoDB creates the database with the application's first write."
-const URI = 'mongodb://app:xS3cret-Pw@db1.example.test:27017,db2.example.test:27017/shop?replicaSet=rs0&authSource=shop&tls=true'
+const URI = 'mongodb://app:xS3cret-Pw@db1.example.test,db2.example.test/shop?replicaSet=rs0&authSource=shop&tls=true'
 
 const REPLICA_SET = connectionInput('mongodb', {
   instance: { topology: 'replica_set', replicaSetName: 'rs0', tls: true },
@@ -37,7 +37,7 @@ const GOLDEN: OutputRow[] = [
     'command',
     'shell',
     'mongosh, asking for the password',
-    "mongosh --host 'rs0/db1.example.test:27017,db2.example.test:27017' --tls -u 'app' --authenticationDatabase 'shop' -p",
+    "mongosh --host 'rs0/db1.example.test,db2.example.test' --tls -u 'app' --authenticationDatabase 'shop' -p",
     false
   ],
   [
@@ -70,7 +70,7 @@ const GOLDEN: OutputRow[] = [
     'dotenv',
     'Environment variables, split',
     [
-      "MONGODB_HOSTS='db1.example.test:27017,db2.example.test:27017'",
+      "MONGODB_HOSTS='db1.example.test,db2.example.test'",
       "MONGODB_DATABASE='shop'",
       "MONGODB_USER='app'",
       "MONGODB_PASSWORD='xS3cret-Pw'",
@@ -117,7 +117,7 @@ describe('MongoDB outputs: a replica set with TLS', () => {
     expect(before).toEqual(GOLDEN.map((row) => masked(row, PASSWORD)))
     expect(before.map((row) => row[4]).join('\n')).not.toContain('S3cret')
     expect(outputById(buildConnectionOutputs({ ...REPLICA_SET, password: null }), 'mongodb.uri').text).toBe(
-      `mongodb://app:${MASK}@db1.example.test:27017,db2.example.test:27017/shop?replicaSet=rs0&authSource=shop&tls=true`
+      `mongodb://app:${MASK}@db1.example.test,db2.example.test/shop?replicaSet=rs0&authSource=shop&tls=true`
     )
   })
 })
@@ -143,7 +143,7 @@ describe('MongoDB outputs: the connection string', () => {
 
   it('leaves out replicaSet for a replica set that has no name', () => {
     expect(outputById(build({ instance: { topology: 'replica_set', replicaSetName: null } }), 'mongodb.uri').text).toBe(
-      'mongodb://app:xS3cret-Pw@db1.example.test:27017/shop?authSource=shop'
+      'mongodb://app:xS3cret-Pw@db1.example.test/shop?authSource=shop'
     )
   })
 
@@ -168,17 +168,17 @@ describe('MongoDB outputs: the connection string', () => {
 
   it('writes the mongosh --host command with no replica set name and no --tls for a standalone instance without TLS', () => {
     expect(outputById(build({}), 'mongodb.mongosh-flags').text).toBe(
-      "mongosh --host 'db1.example.test:27017' -u 'app' --authenticationDatabase 'shop' -p"
+      "mongosh --host 'db1.example.test' -u 'app' --authenticationDatabase 'shop' -p"
     )
     expect(outputById(build({ instance: { tls: true } }), 'mongodb.mongosh-flags').text).toBe(
-      "mongosh --host 'db1.example.test:27017' --tls -u 'app' --authenticationDatabase 'shop' -p"
+      "mongosh --host 'db1.example.test' --tls -u 'app' --authenticationDatabase 'shop' -p"
     )
   })
 
   it('writes the split variables with no replica set and no TLS line for a standalone instance without TLS', () => {
     expect(outputById(build({}), 'mongodb.env').text).toBe(
       [
-        "MONGODB_HOSTS='db1.example.test:27017'",
+        "MONGODB_HOSTS='db1.example.test'",
         "MONGODB_DATABASE='shop'",
         "MONGODB_USER='app'",
         "MONGODB_PASSWORD='xS3cret-Pw'",
@@ -190,22 +190,61 @@ describe('MongoDB outputs: the connection string', () => {
   it('has no database in the path for a management account, which connects to the instance', () => {
     const outputs = build({ database: null, user: { username: 'root' } })
 
-    expect(outputById(outputs, 'mongodb.uri').text).toBe('mongodb://root:xS3cret-Pw@db1.example.test:27017/?authSource=admin')
+    expect(outputById(outputs, 'mongodb.uri').text).toBe('mongodb://root:xS3cret-Pw@db1.example.test/?authSource=admin')
   })
 
   it('encodes the database and the replica set name', () => {
     const outputs = build({ database: 'my db', instance: { topology: 'replica_set', replicaSetName: 'rs 0/a' } })
 
     expect(outputById(outputs, 'mongodb.uri').text).toBe(
-      'mongodb://app:xS3cret-Pw@db1.example.test:27017/my%20db?replicaSet=rs%200%2Fa&authSource=my%20db'
+      'mongodb://app:xS3cret-Pw@db1.example.test/my%20db?replicaSet=rs%200%2Fa&authSource=my%20db'
     )
   })
 
-  it('names an IPv6 node with its brackets', () => {
-    const outputs = build({ nodes: [{ host: '[::1]', port: 27017, position: 0 }] })
+  it('names an IPv6 node with its brackets, with its port only when it is not the default one', () => {
+    const standard = build({ nodes: [{ host: '[::1]', port: 27017, position: 0 }] })
+    const other = build({ nodes: [{ host: '::1', port: 27018, position: 0 }] })
 
-    expect(outputById(outputs, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]:27017/shop?authSource=shop')
-    expect(outputById(outputs, 'mongodb.mongosh-flags').text).toContain("--host '[::1]:27017'")
+    expect(outputById(standard, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]/shop?authSource=shop')
+    expect(outputById(standard, 'mongodb.mongosh-flags').text).toContain("--host '[::1]'")
+    expect(outputById(other, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]:27018/shop?authSource=shop')
+    expect(outputById(other, 'mongodb.mongosh-flags').text).toContain("--host '[::1]:27018'")
+  })
+})
+
+describe('MongoDB outputs: the default port', () => {
+  const MIXED = {
+    instance: { topology: 'replica_set', replicaSetName: 'rs0' },
+    nodes: [
+      { host: 'db1.example.test', port: 27017, position: 0 },
+      { host: 'db2.example.test', port: 27018, position: 1 },
+      { host: '10.0.0.3', port: 27017, position: 2 }
+    ]
+  } as const
+  const HOSTS = 'db1.example.test,db2.example.test:27018,10.0.0.3'
+
+  it('is left out of every host list, node by node, and every other port is written', () => {
+    const outputs = build({ ...MIXED, nodes: [...MIXED.nodes] })
+
+    expect(outputById(outputs, 'mongodb.uri').text).toContain(`@${HOSTS}/shop?`)
+    expect(outputById(outputs, 'mongodb.mongosh-flags').text).toContain(`--host 'rs0/${HOSTS}'`)
+    expect(outputById(outputs, 'mongodb.env').text.split('\n')[0]).toBe(`MONGODB_HOSTS='${HOSTS}'`)
+  })
+
+  it('appears in no output of an instance on it', () => {
+    for (const output of build({ nodes: [{ host: 'db1.example.test', port: 27017, position: 0 }] })) {
+      expect(output.text).not.toContain('27017')
+    }
+  })
+
+  it('is only MongoDB: the other engines write their own default port', () => {
+    expect(outputById(buildConnectionOutputs(connectionInput('postgres', {})), 'postgres.uri').text).toContain(':5432/')
+    expect(
+      outputById(
+        buildConnectionOutputs(connectionInput('postgres', { nodes: [{ host: 'db1.example.test', port: 27017, position: 0 }] })),
+        'postgres.uri'
+      ).text
+    ).toContain(':27017/')
   })
 })
 
@@ -240,7 +279,7 @@ describe('MongoDB outputs: the driver snippets', () => {
 
     expect(outputById(outputs, 'mongodb.node').text).not.toContain('client.db')
     expect(outputById(outputs, 'mongodb.mongoose').text).toBe(
-      'import mongoose from \'mongoose\'\n\nawait mongoose.connect("mongodb://app:xS3cret-Pw@db1.example.test:27017/?authSource=admin")'
+      'import mongoose from \'mongoose\'\n\nawait mongoose.connect("mongodb://app:xS3cret-Pw@db1.example.test/?authSource=admin")'
     )
     expect(outputById(outputs, 'mongodb.env').text).not.toContain('MONGODB_DATABASE')
   })
@@ -420,9 +459,7 @@ describe('MongoDB outputs: hostile text in the user, the password and the databa
       )
       const uri = outputById(outputs, 'mongodb.uri').text
       const credentials =
-        /^mongodb:\/\/([^:@/]*):([^@/]*)@db1\.example\.test:27017\/([^?]*)\?replicaSet=([^&]*)&authSource=([^&]*)&tls=true$/.exec(
-          uri
-        )
+        /^mongodb:\/\/([^:@/]*):([^@/]*)@db1\.example\.test\/([^?]*)\?replicaSet=([^&]*)&authSource=([^&]*)&tls=true$/.exec(uri)
 
       // The URI: user, password, database, replica set and auth source all decode to the text, and nothing else got in.
       expect(credentials?.slice(1).map((part) => decodeURIComponent(part))).toEqual([text, text, text, text, text])
@@ -432,7 +469,7 @@ describe('MongoDB outputs: hostile text in the user, the password and the databa
       expect(shellCall(outputById(outputs, 'mongodb.mongosh').text, 'mongosh').args).toEqual([uri])
       expect(shellCall(outputById(outputs, 'mongodb.mongosh-flags').text, 'mongosh').args).toEqual([
         '--host',
-        `${text}/db1.example.test:27017`,
+        `${text}/db1.example.test`,
         '--tls',
         '-u',
         text,

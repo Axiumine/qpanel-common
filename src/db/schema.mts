@@ -196,6 +196,14 @@ export interface ServiceTable {
   idSubdomain: string
   name: string
   port: number | null
+  /** The server the service runs on, or `null`. */
+  idServer: string | null
+  /**
+   * The address the service listens on: `localhost`, an IPv4 or an IPv6 address, or `null`. Set only with `idServer`
+   * (`service_host_requires_server`). A server, a host and a port that are all set are unique together, `localhost` counting
+   * as `127.0.0.1`.
+   */
+  host: string | null
   /**
    * The three billing columns are all `null` or all set (`service_billing_all_or_none`): a service with no price is not
    * invoiced on its own. Same meaning as on `DomainTable`.
@@ -213,6 +221,17 @@ export interface DatacenterTable {
   name: string
   provider: string | null
   region: string | null
+  notes: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** A machine in a datacenter that services run on. */
+export interface ServerTable {
+  id: Id
+  idDatacenter: string
+  /** Unique within its datacenter, ignoring case (`citext`). */
+  name: string
   notes: string | null
   createdAt: Timestamp
   updatedAt: Timestamp
@@ -305,6 +324,7 @@ export interface Database {
   subdomain: SubdomainTable
   service: ServiceTable
   datacenter: DatacenterTable
+  server: ServerTable
   dbInstance: DbInstanceTable
   dbInstanceNode: DbInstanceNodeTable
   dbAccount: DbAccountTable

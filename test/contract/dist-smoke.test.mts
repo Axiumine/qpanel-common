@@ -170,7 +170,7 @@ describe('dist smoke: connection', () => {
       `redis://app:${MASK}@db1.example.test:6379/0`
     )
     expect(buildConnectionOutputs(input('mongodb', 27017, 'xS3cret')).find((output) => output.id === 'mongodb.uri')?.text).toBe(
-      'mongodb://app:xS3cret@db1.example.test:27017/shop?authSource=shop'
+      'mongodb://app:xS3cret@db1.example.test/shop?authSource=shop'
     )
   })
 

@@ -73,6 +73,7 @@ const TABLES: Record<keyof Database, string> = {
   subdomain: 'subdomain',
   service: 'service',
   datacenter: 'datacenter',
+  server: 'server',
   dbInstance: 'db_instance',
   dbInstanceNode: 'db_instance_node',
   dbAccount: 'db_account',

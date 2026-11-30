@@ -66,6 +66,7 @@ describe('the Database type', () => {
       | 'subdomain'
       | 'service'
       | 'datacenter'
+      | 'server'
       | 'dbInstance'
       | 'dbInstanceNode'
       | 'dbAccount'
@@ -152,6 +153,8 @@ describe('the Database type', () => {
       idSubdomain: string
       name: string
       port?: number | null
+      idServer?: string | null
+      host?: string | null
       priceCents?: number | null
       invoiceFrequency?: InvoiceFrequency | null
       paymentTermsDays?: number | null
@@ -162,6 +165,19 @@ describe('the Database type', () => {
     expectTypeOf<Selectable<Database['service']>['priceCents']>().toEqualTypeOf<number | null>()
     expectTypeOf<Selectable<Database['service']>['invoiceFrequency']>().toEqualTypeOf<InvoiceFrequency | null>()
     expectTypeOf<Selectable<Database['service']>['paymentTermsDays']>().toEqualTypeOf<number | null>()
+  })
+
+  it('names a server by its datacenter and a name, and leaves the notes out of an insert', () => {
+    expectTypeOf<Flat<Insertable<Database['server']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idDatacenter: string
+      name: string
+      notes?: string | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Selectable<Database['service']>['idServer']>().toEqualTypeOf<string | null>()
+    expectTypeOf<Selectable<Database['service']>['host']>().toEqualTypeOf<string | null>()
   })
 
   it('writes a jsonb column as text, and never lets an insert name the identity column', () => {

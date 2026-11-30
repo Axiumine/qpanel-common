@@ -8,6 +8,18 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
+Released by pushing the tag `v0.7.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+### Added
+
+- **`db/schema`: servers.** The new `ServerTable` (`idDatacenter`, `name`, `notes`) as `Database.server`, and `ServiceTable.idServer` and `ServiceTable.host` (`localhost`, IPv4 or IPv6, set only with a server), both optional on insert. They need the migration of `qpanel-db-setup` 0.4.0.
+
+### Changed
+
+- **`connection/outputs`: a MongoDB node on port 27017 is written without it.** The connection strings (and so the `mongosh`, Compass, driver and `MONGODB_URI` outputs), `mongosh --host` and `MONGODB_HOSTS` name such a node by its host alone, an IPv6 address still in brackets; any other port is written as before. The output ids and the input are unchanged, and so are the outputs of the other engines.
+
 ## [0.6.1] - 2026-11-30
 
 Released by pushing the tag `v0.6.1`: `release.yml` publishes it with npm trusted publishing (ADR-027).

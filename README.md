@@ -8,7 +8,7 @@ session helpers take their Redis client as an argument. `@types/pg` is a depende
 declarations import `pg`'s types: a consumer needs no `@types/pg` of its own. Nothing here listens on a port, reads an environment
 variable or logs.
 
-> **Status (0.6.1):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
+> **Status (0.7.0):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
 > catalogues, the connection-string and create-script builders, the Redis-backed session, token and rate-limit helpers, the
 > email and password rules of the admin account, and the Sentry options and event scrubber of the services.
 
@@ -327,9 +327,11 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
 - Input it cannot write safely throws `ConnectionInputError` with a fixed message that names the field and never the value: no
   node (a MongoDB DNS seed list apart), a host that is not a host name, an IPv4 or an IPv6 address, a port outside 1 to
   65535, an empty user name or password, text with a NUL or a lone surrogate.
+- A MongoDB node on port 27017, the default, is written as its host alone wherever the hosts are listed (the URIs and the snippets
+  built from them, `mongosh --host`, `MONGODB_HOSTS`); any other port is written. The other engines always write the port.
 - A node's IPv6 address is taken bare (`2001:db8::5`, as the services store it) or in brackets: the builders put the brackets on
-  where an address has a port after it (URIs, seed lists) and leave them off where it stands alone (`-h`, `host:`, `PGHOST`). A
-  zone id is not taken.
+  where an address is part of a host list or a URI (a MongoDB node on the default port included) and leave them off where it
+  stands alone (`-h`, `host:`, `PGHOST`). A zone id is not taken.
 - A value an env file cannot carry (a quote or a line break) is not written: the line is a `#` comment that says so. The same goes
   for a Redis `ACL SETUSER` whose user name, password or key prefix has whitespace, and for a MySQL privilege or a Redis rule the
   catalogue does not accept: it is counted in a comment and never put in the SQL.

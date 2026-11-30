@@ -19,6 +19,9 @@ import { type ConnectionOutput, MASK } from './types.mjs'
  */
 const DATABASE_NOTE = "// MongoDB creates the database with the application's first write."
 
+/** The port every MongoDB driver and `mongosh` assume when a host names none, so no output writes it. */
+const DEFAULT_PORT = 27017
+
 /**
  * The database the user authenticates against. In order: the account's own (`db_account.auth_database`), the instance's
  * default (`params.authSource`), the application database (a user is created in the database it is for), `admin`.
@@ -32,8 +35,9 @@ function replicaSet(r: ResolvedConnection): string | null {
   return r.topology === 'replica_set' ? r.replicaSetName : null
 }
 
+/** The hosts in node order, as `host` for a node on the default port and `host:port` for any other. */
 function hostList(r: ResolvedConnection): string {
-  return r.nodes.map(({ host, port }) => `${host}:${String(port)}`).join(',')
+  return r.nodes.map(({ host, port }) => (port === DEFAULT_PORT ? host : `${host}:${String(port)}`)).join(',')
 }
 
 function connectionUri(r: ResolvedConnection, source: string): string {
