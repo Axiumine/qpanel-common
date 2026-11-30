@@ -126,11 +126,11 @@ describe('createDatabaseFromDialect: the SQL it compiles', () => {
       .selectFrom('dbInstance')
       .select(['id', 'replicaSetName', 'srvHost', 'tls'])
       .where('replicaSetName', '=', 'rs0')
-      .where('environment', 'is', null)
+      .where('environments', 'is not', null)
       .compile()
 
     expect(query.sql).toBe(
-      'select "id", "replica_set_name", "srv_host", "tls" from "qpanel"."db_instance" where "replica_set_name" = $1 and "environment" is null'
+      'select "id", "replica_set_name", "srv_host", "tls" from "qpanel"."db_instance" where "replica_set_name" = $1 and "environments" is not null'
     )
     expect(query.parameters).toEqual(['rs0'])
   })

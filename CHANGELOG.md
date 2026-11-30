@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
+Released by pushing the tag `v0.6.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+### Changed
+
+- **Breaking: `db/schema`, a database instance serves several environments.** `DbInstanceTable.environment: Environment | null` (`null` meaning every environment) is replaced by `environments: Environment[]`, at least one and none twice, a `text[]` column. It needs the migration of `qpanel-db-setup` 0.3.0.
+
 ## [0.5.0] - 2026-11-29
 
 Released by pushing the tag `v0.5.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

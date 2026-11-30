@@ -91,7 +91,7 @@ describe('the Database type', () => {
     }>()
     expectTypeOf<Selectable<Database['dbInstance']>['engine']>().toEqualTypeOf<DbEngine>()
     expectTypeOf<Selectable<Database['dbInstance']>['topology']>().toEqualTypeOf<DbTopology>()
-    expectTypeOf<Selectable<Database['dbInstance']>['environment']>().toEqualTypeOf<Environment | null>()
+    expectTypeOf<Selectable<Database['dbInstance']>['environments']>().toEqualTypeOf<Environment[]>()
     expectTypeOf<Selectable<Database['subdomain']>['environment']>().toEqualTypeOf<Environment | null>()
   })
 

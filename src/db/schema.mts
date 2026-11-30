@@ -225,8 +225,11 @@ export interface DbInstanceTable {
   version: string | null
   topology: DbTopology
   replicaSetName: string | null
-  /** `null` means the instance is shared by every environment. */
-  environment: Environment | null
+  /**
+   * The environments the instance serves: at least one, none twice. A `text[]` and not an array of the enum, which `pg` would
+   * hand back as one string; the table's check constraints keep the values to `ENVIRONMENTS`.
+   */
+  environments: Environment[]
   tls: Generated<boolean>
   srvHost: string | null
   params: JsonObjectColumn
