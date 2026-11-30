@@ -20,6 +20,8 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 |---|---|
 | `@thedoctorweb_agency/qpanel-common/auth/credentials` | `normalizeEmail`, `checkPassword` and the numbers of the password policy, the one copy the services and the SPA share; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
+| `@thedoctorweb_agency/qpanel-common/catalogues/ssh` | the SSH login methods, user names and knock ports, their caps and checks (ADR-039); browser-safe |
+| `@thedoctorweb_agency/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in, the `~/.ssh/config` block; no secret; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
 | `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the four enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
@@ -363,6 +365,30 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
 - Redis `database` is an index when it is canonical digits (`0` to `99999`), and a key prefix otherwise: the ACL gets
   `~<prefix>:*`. A cluster has no index.
 
+## SSH access
+
+```ts
+import { buildSshOutputs } from '@thedoctorweb_agency/qpanel-common/connection/ssh'
+
+const outputs = buildSshOutputs({ target, logins: [['publickey', 'password'], ['password']], jumps })
+```
+
+`target` and each of `jumps` (the one reached directly first) describe one host: `name`, `host`, `port`, `username`,
+`keyLocations` (the private key files on the machine that connects), `knockSequence`, `knockCloseSequence` and
+`knockDelayMs`. `logins` are the target user's ways to log in, each its methods in order; any one way is enough.
+
+| Id | What |
+|---|---|
+| `ssh.knock.<hop>`, `ssh.knockClose.<hop>` | the `knock` command of a host that has one; a later hop is knocked from the one before |
+| `ssh.command.<way>` | `ssh` for one way to log in, through `-J`, with the first host's knock before it |
+| `ssh.config` | the `~/.ssh/config` block of the route; the first host's knock runs from a `Match exec` line |
+
+⚠️ No output holds a secret: a password, a passphrase and a one-time code are typed at the prompt. Input a command
+cannot carry throws `ConnectionInputError` with a fixed message. `catalogues/ssh` holds the rules the resource service
+and the SPA share: `checkSshLogins` (1 to 8 ways of 1 to 4 steps, a password and a one-time code once per way, no way
+twice), `isSshUsername`, `parseSshLogin` / `formatSshLogin` (the stored `publickey,password` form, as sshd's
+`AuthenticationMethods`) and `parseKnockPort` / `formatKnockPort` (`7000/tcp`).
+
 ## Encryption (ADR-007)
 
 ```ts
@@ -389,7 +415,8 @@ const { wrappedDek, keyVersion } = rewrapSecret(ring, { id, purpose: 'db_account
 | `rewrapSecret(ring, { id, purpose }, row, random?)` | as `decryptSecret`, and `MasterKeyError` when the ring has no key for its current version |
 
 - `id` is the `secret` row's UUID in canonical lowercase form. `plaintext` is a non-empty well-formed string of at most 65536
-  UTF-8 bytes. `purpose` is `'db_account.password'` or `'app_database_user.password'`.
+  UTF-8 bytes. `purpose` is one of `SECRET_PURPOSES`: `db_account.password`, `app_database_user.password`, `ssh_user.password`,
+  `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase`, `ssh_key.pin`.
 - AES-256-GCM, a fresh 256-bit data key and a random 96-bit IV per value. The data key is wrapped by the master key named by
   `ring.current` and stored as `iv ‖ ciphertext ‖ tag` (60 bytes). The AAD of both layers binds the row id, the purpose and
   (for the data key) the key version, so a ciphertext copied into another row fails to decrypt. The format is documented in the header

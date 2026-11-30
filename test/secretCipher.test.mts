@@ -329,8 +329,16 @@ describe('encryptSecret', () => {
       )
     })
 
-    it('knows exactly the two documented purposes', () => {
-      expect([...SECRET_PURPOSES]).toEqual(['db_account.password', 'app_database_user.password'])
+    it('knows exactly the documented purposes', () => {
+      expect([...SECRET_PURPOSES]).toEqual([
+        'db_account.password',
+        'app_database_user.password',
+        'ssh_user.password',
+        'ssh_user.otp',
+        'ssh_key.private_key',
+        'ssh_key.passphrase',
+        'ssh_key.pin'
+      ])
     })
 
     it('refuses an empty plaintext', () => {

@@ -48,10 +48,37 @@ const PUBLIC_API: Record<string, string[]> = {
     'isRedisAclRule',
     'parseMongoRole'
   ],
+  './catalogues/ssh': [
+    'KNOCK_MAX_DELAY_MS',
+    'KNOCK_MAX_OPEN_SECONDS',
+    'KNOCK_MAX_PORTS',
+    'KNOCK_PROTOCOLS',
+    'SSH_AUTH_METHODS',
+    'SSH_AUTH_METHOD_LABELS',
+    'SSH_LOGIN_MAX_ALTERNATIVES',
+    'SSH_LOGIN_MAX_STEPS',
+    'SSH_USERNAME_MAX',
+    'checkSshLogins',
+    'formatKnockPort',
+    'formatSshLogin',
+    'isKnockPort',
+    'isSshUsername',
+    'parseKnockPort',
+    'parseSshLogin'
+  ],
   './connection/outputs': ['buildConnectionOutputs'],
+  './connection/ssh': ['buildSshOutputs'],
   './connection/types': ['ConnectionInputError', 'MASK'],
   './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
-  './db/schema': ['ADMIN_ID', 'DATABASE_SCHEMA', 'DB_ENGINES', 'DB_TOPOLOGIES', 'ENVIRONMENTS', 'INVOICE_FREQUENCIES'],
+  './db/schema': [
+    'ADMIN_ID',
+    'DATABASE_SCHEMA',
+    'DB_ENGINES',
+    'DB_TOPOLOGIES',
+    'ENVIRONMENTS',
+    'INVOICE_FREQUENCIES',
+    'SSH_KEY_KINDS'
+  ],
   './encryption/masterKeyRing': [
     'MASTER_KEY_LENGTH',
     'MasterKeyError',

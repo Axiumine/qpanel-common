@@ -66,12 +66,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * A bare IPv6 address, which is how the services store one, in the brackets the builders work from; any other host as it
  * is. Two colons are what tells it from a name with a port after it.
  */
-function inBrackets(host: string): string {
+export function inBrackets(host: string): string {
   return host.split(':').length > 2 && !host.startsWith('[') ? `[${host}]` : host
 }
 
 /** A DNS name, an IPv4 address or a bracketed IPv6 address. Not a name that starts with `-`, which a command line reads as an option. */
-function isHost(host: string): boolean {
+export function isHost(host: string): boolean {
   if (host.startsWith('[') && host.endsWith(']')) {
     const address = host.slice(1, -1)
 
@@ -81,7 +81,7 @@ function isHost(host: string): boolean {
   return consistsOf(host, HOST_CHARACTERS) && !host.startsWith('-')
 }
 
-function isPort(port: unknown): port is number {
+export function isPort(port: unknown): port is number {
   return Number.isInteger(port) && (port as number) >= 1 && (port as number) <= MAX_PORT
 }
 

@@ -12,7 +12,9 @@ import {
   type Environment,
   ENVIRONMENTS,
   INVOICE_FREQUENCIES,
-  type InvoiceFrequency
+  type InvoiceFrequency,
+  SSH_KEY_KINDS,
+  type SshKeyKind
 } from '../src/db/schema.mts'
 
 describe('the enums of the database', () => {
@@ -40,6 +42,11 @@ describe('the enums of the database', () => {
 
   it('lists the invoice frequencies in the order of the qpanel.invoice_frequency enum', () => {
     expect(INVOICE_FREQUENCIES).toEqual(['monthly', 'quarterly', 'semiannual', 'annual', 'one_off'])
+  })
+
+  it('lists the SSH key kinds in the order of the qpanel.ssh_key_kind enum', () => {
+    expect(SSH_KEY_KINDS).toEqual(['key', 'security_key', 'certificate'])
+    expectTypeOf<SshKeyKind>().toEqualTypeOf<'key' | 'security_key' | 'certificate'>()
   })
 
   it('derives the union types from the constants', () => {
@@ -73,13 +80,23 @@ describe('the Database type', () => {
       | 'appDatabase'
       | 'appDatabaseUser'
       | 'subdomainAppDatabase'
+      | 'sshAccess'
+      | 'sshUser'
+      | 'sshKey'
     >()
   })
 
   it('reads a row with timestamps as Date, bytea as Buffer and the enums as their unions', () => {
     expectTypeOf<Selectable<Database['secret']>>().toEqualTypeOf<{
       id: string
-      purpose: 'db_account.password' | 'app_database_user.password'
+      purpose:
+        | 'db_account.password'
+        | 'app_database_user.password'
+        | 'ssh_user.password'
+        | 'ssh_user.otp'
+        | 'ssh_key.private_key'
+        | 'ssh_key.passphrase'
+        | 'ssh_key.pin'
       ciphertext: Buffer
       iv: Buffer
       authTag: Buffer
@@ -178,6 +195,52 @@ describe('the Database type', () => {
     }>()
     expectTypeOf<Selectable<Database['service']>['idServer']>().toEqualTypeOf<string | null>()
     expectTypeOf<Selectable<Database['service']>['host']>().toEqualTypeOf<string | null>()
+  })
+
+  it('gives a server one SSH address, whose port and knock sequences have defaults', () => {
+    expectTypeOf<Flat<Insertable<Database['sshAccess']>>>().toEqualTypeOf<{
+      idServer: string
+      host: string
+      port?: number | undefined
+      knockSequence?: string[] | undefined
+      knockCloseSequence?: string[] | undefined
+      knockDelayMs?: number | null
+      knockOpenSeconds?: number | null
+      idJumpUser?: string | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
+  it('requires the server, the name and the ways to log in of an SSH user, and keeps its secrets by id', () => {
+    expectTypeOf<Flat<Insertable<Database['sshUser']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idServer: string
+      username: string
+      logins: string[]
+      idPasswordSecret?: string | null
+      idOtpSecret?: string | null
+      notes?: string | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
+  it('requires the user, the kind and the label of an SSH key, and keeps its secrets by id', () => {
+    expectTypeOf<Flat<Insertable<Database['sshKey']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idSshUser: string
+      kind: SshKeyKind
+      label: string
+      publicKey?: string | null
+      certificate?: string | null
+      location?: string | null
+      idPrivateKeySecret?: string | null
+      idPassphraseSecret?: string | null
+      idPinSecret?: string | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
   })
 
   it('writes a jsonb column as text, and never lets an insert name the identity column', () => {

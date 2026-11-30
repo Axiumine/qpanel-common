@@ -8,6 +8,17 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
+Released by pushing the tag `v0.8.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+### Added
+
+- **`catalogues/ssh`** (browser-safe): the SSH login methods `publickey`, `password` and `keyboard-interactive` with their labels, `checkSshLogins`, `parseSshLogin` / `formatSshLogin`, `isSshUsername`, `isKnockPort`, `parseKnockPort` / `formatKnockPort`, and the caps.
+- **`connection/ssh`** (browser-safe): `buildSshOutputs`, the knock commands, one `ssh` command per way to log in (through jump hosts) and the `~/.ssh/config` block. No output holds a secret.
+- **`db/schema`: SSH access.** `SshAccessTable`, `SshUserTable` and `SshKeyTable` as `Database.sshAccess`, `sshUser` and `sshKey`, `SSH_KEY_KINDS` and `SshKeyKind`. They need the migration of `qpanel-db-setup` 0.5.0.
+- **`encryption/secretCipher`: five purposes**, `ssh_user.password`, `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase` and `ssh_key.pin`. ⚠️ Anything that re-wraps or decrypts every secret needs this release before the first SSH secret is stored: an older one refuses the purpose.
+
 ## [0.7.0] - 2026-11-30
 
 Released by pushing the tag `v0.7.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

@@ -16,7 +16,15 @@ import { MasterKeyError, type MasterKeyRing, type RandomBytes } from './masterKe
  */
 
 /** The purposes a secret can be stored for. The purpose is part of the AAD, so adding one later is safe. */
-export const SECRET_PURPOSES = ['db_account.password', 'app_database_user.password'] as const
+export const SECRET_PURPOSES = [
+  'db_account.password',
+  'app_database_user.password',
+  'ssh_user.password',
+  'ssh_user.otp',
+  'ssh_key.private_key',
+  'ssh_key.passphrase',
+  'ssh_key.pin'
+] as const
 
 export type SecretPurpose = (typeof SECRET_PURPOSES)[number]
 

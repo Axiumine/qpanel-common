@@ -56,6 +56,14 @@ export const INVOICE_FREQUENCIES = ['monthly', 'quarterly', 'semiannual', 'annua
 
 export type InvoiceFrequency = (typeof INVOICE_FREQUENCIES)[number]
 
+/**
+ * The values of the `qpanel.ssh_key_kind` enum: a private key file, a FIDO2 security key (a passkey: `sk-ssh-ed25519` or
+ * `sk-ecdsa`), or a key whose public half a certificate authority signed.
+ */
+export const SSH_KEY_KINDS = ['key', 'security_key', 'certificate'] as const
+
+export type SshKeyKind = (typeof SSH_KEY_KINDS)[number]
+
 /** `jsonb NOT NULL DEFAULT '{}'`: an object when read, JSON text when written, optional on insert. */
 type JsonObjectColumn = ColumnType<Record<string, unknown>, string | undefined, string>
 
@@ -237,6 +245,67 @@ export interface ServerTable {
   updatedAt: Timestamp
 }
 
+/** Where a server's SSH daemon answers: one row per server at most (ADR-039). */
+export interface SshAccessTable {
+  idServer: string
+  /** A DNS name, an IPv4 address or an IPv6 address, bare. */
+  host: string
+  port: Generated<number>
+  /** The ports to knock before connecting, in order, each `<port>/<tcp|udp>`; empty for none (`parseKnockPort`). */
+  knockSequence: Generated<string[]>
+  /** The ports to knock after the session, in order; empty without `knockSequence`. */
+  knockCloseSequence: Generated<string[]>
+  /** The pause between two knocks, `0` to `60000`; `null` without `knockSequence`. */
+  knockDelayMs: number | null
+  /** How long the knocked port stays open, `1` to `86400`; `null` without `knockSequence`. */
+  knockOpenSeconds: number | null
+  /** The SSH user of another server this one is reached through (`ProxyJump`), or `null`. */
+  idJumpUser: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** An account that logs in to a server over SSH. A server has any number of them. */
+export interface SshUserTable {
+  id: Id
+  idServer: string
+  /** Unique within its server, case included. */
+  username: string
+  /**
+   * The ways to log in, one at least, any one of them enough. Each is its methods in order joined with commas, as sshd's
+   * `AuthenticationMethods` writes them: `publickey,password` (`parseSshLogin`).
+   */
+  logins: string[]
+  /** The account's password, which `sudo` usually asks too. */
+  idPasswordSecret: string | null
+  /** What answers the interactive prompt: a TOTP seed or recovery codes. */
+  idOtpSecret: string | null
+  notes: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** A key of an SSH user. A user has any number of them. */
+export interface SshKeyTable {
+  id: Id
+  idSshUser: string
+  kind: SshKeyKind
+  /** Unique within its user. */
+  label: string
+  publicKey: string | null
+  /** The signed certificate, of a `certificate` key only. */
+  certificate: string | null
+  /** Where the private key file is on the machine that connects, or where the security key is kept. */
+  location: string | null
+  /** The private key file; for a security key, its key handle file. */
+  idPrivateKeySecret: string | null
+  idPassphraseSecret: string | null
+  /** The FIDO2 PIN, of a `security_key` only. */
+  idPinSecret: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 export interface DbInstanceTable {
   id: Id
   engine: DbEngine
@@ -325,6 +394,9 @@ export interface Database {
   service: ServiceTable
   datacenter: DatacenterTable
   server: ServerTable
+  sshAccess: SshAccessTable
+  sshUser: SshUserTable
+  sshKey: SshKeyTable
   dbInstance: DbInstanceTable
   dbInstanceNode: DbInstanceNodeTable
   dbAccount: DbAccountTable
