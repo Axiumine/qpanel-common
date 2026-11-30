@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-30
+
+Released by pushing the tag `v0.6.1`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+### Fixed
+
+- **`connection/outputs`: the Redis create script of a `replica_set` topology** (a master with replicas, no Sentinel) opens with the comment `# ACLs are per node: run this on the master and on every replica`, as ACLs are not replicated. The other outputs of such an instance are those of a standalone server, at the node with the lowest position, the master.
+
 ## [0.6.0] - 2026-11-30
 
 Released by pushing the tag `v0.6.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

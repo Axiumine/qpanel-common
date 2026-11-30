@@ -45,11 +45,16 @@ function keyPrefix(r: ResolvedConnection): string | null {
 
 /**
  * Redis keeps ACLs per node and does not replicate them, so the user has to be created on every node that can serve data,
- * or a redirect (cluster) or a failover (Sentinel) lands on a node that refuses it. `null` where one server holds it all.
+ * or a redirect (cluster), a failover (Sentinel) or a read from a replica (replica set) lands on a node that refuses it.
+ * `null` where one server holds it all.
  */
 function perNodeNote(topology: DbTopology): string | null {
   if (topology === 'cluster') {
     return '# ACLs are per node: run this on every node of the cluster, replicas included'
+  }
+
+  if (topology === 'replica_set') {
+    return '# ACLs are per node: run this on the master and on every replica'
   }
 
   return topology === 'sentinel'
@@ -84,7 +89,10 @@ function nodeObject({ host, port }: ResolvedNode): string {
   return `{ host: ${jsString(bareHost(host))}, port: ${String(port)} }`
 }
 
-/** The outputs for a Redis user, by topology: a standalone server, a cluster or Sentinel. */
+/**
+ * The outputs for a Redis user, by topology: a standalone server, a cluster or Sentinel. A replica set (a master with
+ * replicas and no Sentinel) is reached as a standalone server is, at the first node, which is the master.
+ */
 export function redisOutputs(r: ResolvedConnection): ConnectionOutput[] {
   const { host, port } = primaryNode(r)
   const password = r.password ?? MASK

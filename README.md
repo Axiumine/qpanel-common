@@ -8,7 +8,7 @@ session helpers take their Redis client as an argument. `@types/pg` is a depende
 declarations import `pg`'s types: a consumer needs no `@types/pg` of its own. Nothing here listens on a port, reads an environment
 variable or logs.
 
-> **Status (0.6.0):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
+> **Status (0.6.1):** the envelope encryption of the `secret` table, the Kysely database types and factory, the role
 > catalogues, the connection-string and create-script builders, the Redis-backed session, token and rate-limit helpers, the
 > email and password rules of the admin account, and the Sentry options and event scrubber of the services.
 
@@ -352,8 +352,9 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
 - A Redis ACL rule is written word for word, in order, repetitions included (a selector's `(...)` needs each of its words); only
   an `on` that opens the rules is dropped, because the script has just written one.
 - ACLs are per node in Redis and are not replicated, so the create script of a `cluster` topology opens with a `#` comment that
-  says to run it on every node (replicas included), and that of a `sentinel` topology says to run it on the master and on every
-  replica. Other topologies have no such line, and neither has a script that refuses the ACL.
+  says to run it on every node (replicas included), and those of a `replica_set` (a master with replicas, no Sentinel) and of a
+  `sentinel` topology say to run it on the master and on every replica. Other topologies have no such line, and neither has a
+  script that refuses the ACL. A Redis replica set gets the outputs of a standalone server, at the first node, the master.
 - The MongoDB create script makes the user in its authentication database and makes no collection. When a database is named it ends
   with one fixed comment line, that MongoDB creates the database with the application's first write; a management account (no
   database) has no such line.
