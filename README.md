@@ -19,6 +19,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | Import | What |
 |---|---|
 | `@thedoctorweb_agency/qpanel-common/auth/credentials` | `normalizeEmail`, `checkPassword` and the numbers of the password policy, the one copy the services and the SPA share; browser-safe |
+| `@thedoctorweb_agency/qpanel-common/config/infisical` | `loadInfisicalSecrets`: a program's secrets from a self-hosted Infisical, read when it starts |
 | `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
 | `@thedoctorweb_agency/qpanel-common/catalogues/ssh` | the SSH login methods, user names and knock ports, their caps and checks (ADR-039); browser-safe |
 | `@thedoctorweb_agency/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in, the `~/.ssh/config` block; no secret; browser-safe |
@@ -275,6 +276,42 @@ if (options !== undefined) Sentry.init(options)
   `dynamicSamplingContext`, which goes out in the envelope header and is scrubbed.
 - ⚠️ **A credential with no name and no shape is not recognised**: a bare one-shot token or password written into the text of an
   error message goes out. Errors carry fixed messages; keep it so.
+
+## Secrets from Infisical
+
+The services and `qpanel-db-setup` can take their secrets from a self-hosted Infisical (parent ADR-040). The module reads no
+variable of its own accord and logs nothing: the caller hands it the environment and `fetch`.
+
+```ts
+import { describeInfisicalLoad, loadInfisicalSecrets } from '@thedoctorweb_agency/qpanel-common/config/infisical'
+
+const load = await loadInfisicalSecrets(process.env, {
+  names: ['DATABASE_URL', 'REDIS_PASSWORD'],
+  secretPaths: ['/shared', '/my-service'],
+  fetch
+})
+
+if (load !== undefined) console.info(describeInfisicalLoad(load))
+```
+
+| Variable | What |
+|---|---|
+| `INFISICAL_URL` | the instance, `https` only; anything after the host is ignored |
+| `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET` | a machine identity with Universal Auth |
+| `INFISICAL_PROJECT_ID` | the project's id |
+| `INFISICAL_ENVIRONMENT` | the environment's slug: `dev`, `staging` or `prod` |
+| `INFISICAL_SECRET_PATHS` | optional: the folders to read, comma-separated, instead of the caller's `secretPaths` |
+
+- **All of the first five, or none.** With none the answer is `undefined`, nothing is asked and nothing changes. With some,
+  `InfisicalError` names the missing ones.
+- Only `names` are put in the environment, and **what is already set and not empty wins** (`kept` lists those names).
+- Folders are read in order and a later one wins. A folder's imports are weaker than its own secrets, a later import beats an
+  earlier one, references are expanded, and an empty value never shadows anything.
+- **It fails closed**: no answer, a refusal, an unreadable answer or a hidden value of a wanted variable throws `InfisicalError`.
+  Nothing is retried and nothing is cached. Each request has `timeoutMs` (10 s), and no redirect is followed.
+- An `InfisicalError` message names settings, variables, statuses and Node's error codes, never a value, and chains no cause.
+- A certificate of a private CA, or a self-signed one, is trusted from outside: `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`, set
+  **before Node starts** (an env file the program loads itself is too late).
 
 ## Role catalogues
 

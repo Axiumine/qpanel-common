@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
+Released by pushing the tag `v0.9.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+### Added
+
+- **`config/infisical`: secrets from a self-hosted Infisical** (parent ADR-040). `loadInfisicalSecrets(env, { names, secretPaths, fetch })` logs in with a machine identity (Universal Auth), reads the folders over `GET /api/v4/secrets` and sets in `env` each wanted variable that is not already set. Off unless the `INFISICAL_*` settings are there; with some of them missing, or when a secret cannot be had, it throws `InfisicalError`, whose message never quotes a value. Also `describeInfisicalLoad`, `INFISICAL_SETTINGS`, `INFISICAL_TIMEOUT_MS`.
+
 ## [0.8.0] - 2026-11-30
 
 Released by pushing the tag `v0.8.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

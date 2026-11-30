@@ -1,6 +1,6 @@
 {
   "name": "@thedoctorweb_agency/qpanel-common",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "qPanel shared library: DB types, encryption, session helpers, connection builders",
   "homepage": "https://github.com/Axiumine/qpanel-common#readme",
   "repository": {
@@ -53,6 +53,10 @@
     "./catalogues/ssh": {
       "types": "./dist/catalogues/ssh.d.mts",
       "import": "./dist/catalogues/ssh.mjs"
+    },
+    "./config/infisical": {
+      "types": "./dist/config/infisical.d.mts",
+      "import": "./dist/config/infisical.mjs"
     },
     "./connection/outputs": {
       "types": "./dist/connection/outputs.d.mts",

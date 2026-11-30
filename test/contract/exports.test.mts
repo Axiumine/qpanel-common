@@ -96,6 +96,13 @@ const PUBLIC_API: Record<string, string[]> = {
     'encryptSecret',
     'rewrapSecret'
   ],
+  './config/infisical': [
+    'INFISICAL_SETTINGS',
+    'INFISICAL_TIMEOUT_MS',
+    'InfisicalError',
+    'describeInfisicalLoad',
+    'loadInfisicalSecrets'
+  ],
   './observability/sentry': ['buildSentryOptions', 'scrubSentryEvent'],
   './session/digest': ['constantTimeEquals', 'hashSessionToken', 'sha256Hex'],
   './session/errors': [
