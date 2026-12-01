@@ -8,8 +8,16 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-01
+
+Released by pushing the tag `v0.10.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
 ### Changed
 
+- ⚠️ **`db/schema`: an SSH user's ways to log in are rows of their own** (parent ADR-043). New table `sshLogin`
+  (`SshLoginTable`: `idSshUser`, `position`, `methods`, `idPasswordSecret`, `idOtpSecret`, `notes`); `SshUserTable` loses
+  `logins`, `idPasswordSecret`, `idOtpSecret` and `notes`. It matches the migration of `qpanel-db-setup` 0.7.0. The secret
+  purposes stay `ssh_user.password` and `ssh_user.otp`.
 - The gates take a test setting or `QODANA_TOKEN` that no env file holds from Infisical (parent ADR-041). No change to the package.
 
 ## [0.9.0] - 2026-11-30

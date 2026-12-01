@@ -271,14 +271,24 @@ export interface SshUserTable {
   idServer: string
   /** Unique within its server, case included. */
   username: string
-  /**
-   * The ways to log in, one at least, any one of them enough. Each is its methods in order joined with commas, as sshd's
-   * `AuthenticationMethods` writes them: `publickey,password` (`parseSshLogin`).
-   */
-  logins: string[]
-  /** The account's password, which `sudo` usually asks too. */
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/**
+ * A way to log in of an SSH user (ADR-043), with what that way alone uses. A user has one at least and eight at most, any one of
+ * them enough.
+ */
+export interface SshLoginTable {
+  id: Id
+  idSshUser: string
+  /** The way's place among its user's, `0` first. Unique within its user, checked at the end of the transaction. */
+  position: number
+  /** Its methods in order joined with commas, as sshd's `AuthenticationMethods` writes them: `publickey,password` (`parseSshLogin`). */
+  methods: string
+  /** The password this way asks for, which `sudo` usually asks too. */
   idPasswordSecret: string | null
-  /** What answers the interactive prompt: a TOTP seed or recovery codes. */
+  /** What answers this way's interactive prompt: a TOTP seed or recovery codes. */
   idOtpSecret: string | null
   notes: string | null
   createdAt: Timestamp
@@ -396,6 +406,7 @@ export interface Database {
   server: ServerTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable
+  sshLogin: SshLoginTable
   sshKey: SshKeyTable
   dbInstance: DbInstanceTable
   dbInstanceNode: DbInstanceNodeTable

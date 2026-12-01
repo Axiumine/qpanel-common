@@ -82,6 +82,7 @@ describe('the Database type', () => {
       | 'subdomainAppDatabase'
       | 'sshAccess'
       | 'sshUser'
+      | 'sshLogin'
       | 'sshKey'
     >()
   })
@@ -212,12 +213,22 @@ describe('the Database type', () => {
     }>()
   })
 
-  it('requires the server, the name and the ways to log in of an SSH user, and keeps its secrets by id', () => {
+  it('requires the server and the name of an SSH user, and keeps nothing of how they log in', () => {
     expectTypeOf<Flat<Insertable<Database['sshUser']>>>().toEqualTypeOf<{
       id?: string | undefined
       idServer: string
       username: string
-      logins: string[]
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
+  it('requires the user, the place and the methods of a way to log in, and keeps its secrets by id', () => {
+    expectTypeOf<Flat<Insertable<Database['sshLogin']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idSshUser: string
+      position: number
+      methods: string
       idPasswordSecret?: string | null
       idOtpSecret?: string | null
       notes?: string | null
