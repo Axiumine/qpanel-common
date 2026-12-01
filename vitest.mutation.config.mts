@@ -1,3 +1,5 @@
+import './test/support/gateEnv.mts'
+
 import { defineConfig } from 'vitest/config'
 
 // Vitest config used by Stryker's vitest-runner. Same unit tests as the main config but with NO coverage gate:

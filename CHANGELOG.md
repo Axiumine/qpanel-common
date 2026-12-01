@@ -8,6 +8,10 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+### Changed
+
+- The gates take a test setting or `QODANA_TOKEN` that no env file holds from Infisical (parent ADR-041). No change to the package.
+
 ## [0.9.0] - 2026-11-30
 
 Released by pushing the tag `v0.9.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

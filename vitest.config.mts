@@ -1,3 +1,5 @@
+import './test/support/gateEnv.mts'
+
 import { defineConfig } from 'vitest/config'
 
 // Unit tests + coverage gate. Top-level `test/*.test.mts` only: the contract suite lives in test/contract/ and
