@@ -528,7 +528,7 @@ A change here reaches a consumer only as a published version: bump `version`, up
 
 The package's trusted publisher on npmjs.org names this repository and the file `release.yml` (set once by the owner). Never
 publish by hand, with `npm publish` or `npm stage publish`. Then each consumer's range moves. Never `yarn link`, `file:`,
-`portal:` or a copied build. Registry and credentials: the parent workspace's `CLAUDE.md`, section "Package registry".
+`portal:` or a copied build. Registry and credentials: [`../../docs/packages-and-releases.md`](../../docs/packages-and-releases.md).
 
 ## License
 
