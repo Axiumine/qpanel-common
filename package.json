@@ -156,7 +156,7 @@
     "prettier": "^3.9.6",
     "redis": "^6",
     "ts-node": "^10.9.2",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
   },
