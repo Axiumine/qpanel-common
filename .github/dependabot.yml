@@ -1,6 +1,6 @@
 # Dependabot — keeps the pinned GitHub Actions and the npm toolchain current, and nothing more.
 #
-# No `ignore:` list here, unlike every consumer: this repo IS @thedoctorweb_agency/qpanel-common,
+# No `ignore:` list here, unlike every consumer: this repo IS @axiumine/qpanel-common,
 # so there is no range of it to move and nothing for a bot to get out of order.
 #
 # ⚠️ READ THIS BEFORE MERGING ANY DEPENDABOT PULL REQUEST — GREEN IS NOT ENOUGH.
@@ -18,8 +18,8 @@
 # ⚠️ Dependabot runs on GitHub's own infrastructure unless the organisation setting moves it to
 # the self-hosted runners. qPanel needs that setting: no npm token lives on GitHub, ever, so
 # Dependabot can only resolve what npmjs.org serves publicly, and
-# @thedoctorweb_agency/qpanel-common — this very package, and a private one — is not one of those.
-# Every consumer `ignore`s it for that reason, and for the one in the comment next to its entry.
+# qPanel's private package, @thedoctorweb_agency/qpanel-db-setup, is not one of those: the services
+# that use it `ignore` it for that reason.
 #
 # ⚠️ YAML forbids tabs.
 # The contract gate (`yarn test:contract`, .githooks/pre-push) is hook-only: .github/workflows/gates.yml is

@@ -1,6 +1,6 @@
 {
-  "name": "@thedoctorweb_agency/qpanel-common",
-  "version": "0.10.0",
+  "name": "@axiumine/qpanel-common",
+  "version": "0.11.0",
   "description": "qPanel shared library: DB types, encryption, session helpers, connection builders",
   "homepage": "https://github.com/Axiumine/qpanel-common#readme",
   "repository": {
@@ -12,7 +12,7 @@
   },
   "license": "AGPL-3.0-or-later",
   "publishConfig": {
-    "access": "restricted",
+    "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {

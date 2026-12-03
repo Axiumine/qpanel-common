@@ -27,8 +27,8 @@ Building blocks only; nothing here listens on a port, reads an environment varia
 
 ⚠️ **A published release is the only way an edit here reaches a consumer.** Bump, changelog, merge, push `main`, then push the
 tag `v<version>`: `.github/workflows/release.yml` publishes it with npm trusted publishing (parent ADR-027). Then move each
-consumer's range. Never `yarn link`, `file:`, `portal:`, `cp` or `rsync` a build into a consumer. The package is private
-(`"access": "restricted"`). Publish when a consumer needs the change, by tag only, never `npm publish` or `npm stage publish`
+consumer's range. Never `yarn link`, `file:`, `portal:`, `cp` or `rsync` a build into a consumer. The package is **public**
+(`"access": "public"`, parent ADR-045): all it ships is readable by anyone. Publish when a consumer needs the change, by tag only, never `npm publish` or `npm stage publish`
 by hand.
 
 ## Encryption

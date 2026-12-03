@@ -1,6 +1,6 @@
 # qpanel-common
 
-`@thedoctorweb_agency/qpanel-common`: qPanel's shared library, a **private** npm package, no port. Building blocks only: nothing here
+`@axiumine/qpanel-common`: qPanel's shared library, a **public** npm package, no port. Building blocks only: nothing here
 listens, reads an environment variable or logs; Redis arrives as an argument. Reference: the blueprint's `BEs/marketplace-common`.
 
 Workspace rules (git flow, secrets, gates, CI, registry) are in `../../CLAUDE.md`; not repeated here.

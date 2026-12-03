@@ -2,7 +2,7 @@
 
 qPanel shared library: DB types, encryption, session helpers, connection builders.
 
-`@thedoctorweb_agency/qpanel-common` is a **private** npmjs package, consumed by the four services and the admin SPA of qPanel. It
+`@axiumine/qpanel-common` is a **public** npmjs package, consumed by the four services and the admin SPA of qPanel. It
 has two runtime dependencies, `kysely` and `pg`, for `src/db/` alone: the encryption is built on `node:crypto` and `node:fs`, and the
 session helpers take their Redis client as an argument. `@types/pg` is a dependency too, because the emitted `db/createDatabase`
 declarations import `pg`'s types: a consumer needs no `@types/pg` of its own. Nothing here listens on a port, reads an environment
@@ -18,31 +18,31 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 
 | Import | What |
 |---|---|
-| `@thedoctorweb_agency/qpanel-common/auth/credentials` | `normalizeEmail`, `checkPassword` and the numbers of the password policy, the one copy the services and the SPA share; browser-safe |
-| `@thedoctorweb_agency/qpanel-common/config/infisical` | `loadInfisicalSecrets`: a program's secrets from a self-hosted Infisical, read when it starts |
-| `@thedoctorweb_agency/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
-| `@thedoctorweb_agency/qpanel-common/catalogues/ssh` | the SSH login methods, user names and knock ports, their caps and checks (ADR-039); browser-safe |
-| `@thedoctorweb_agency/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in, the `~/.ssh/config` block; no secret; browser-safe |
-| `@thedoctorweb_agency/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
-| `@thedoctorweb_agency/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
-| `@thedoctorweb_agency/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the four enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
-| `@thedoctorweb_agency/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
-| `@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
-| `@thedoctorweb_agency/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
-| `@thedoctorweb_agency/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`) and `scrubSentryEvent`: error reporting with the secrets taken out |
-| `@thedoctorweb_agency/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
-| `@thedoctorweb_agency/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
-| `@thedoctorweb_agency/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
-| `@thedoctorweb_agency/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
-| `@thedoctorweb_agency/qpanel-common/session/rateLimit` | `RATE_LIMITS` and `assertUnderRateLimit` |
-| `@thedoctorweb_agency/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
-| `@thedoctorweb_agency/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire; `KEYGRIP_ALGORITHM` |
-| `@thedoctorweb_agency/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
+| `@axiumine/qpanel-common/auth/credentials` | `normalizeEmail`, `checkPassword` and the numbers of the password policy, the one copy the services and the SPA share; browser-safe |
+| `@axiumine/qpanel-common/config/infisical` | `loadInfisicalSecrets`: a program's secrets from a self-hosted Infisical, read when it starts |
+| `@axiumine/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
+| `@axiumine/qpanel-common/catalogues/ssh` | the SSH login methods, user names and knock ports, their caps and checks (ADR-039); browser-safe |
+| `@axiumine/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in, the `~/.ssh/config` block; no secret; browser-safe |
+| `@axiumine/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
+| `@axiumine/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
+| `@axiumine/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the four enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
+| `@axiumine/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
+| `@axiumine/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
+| `@axiumine/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
+| `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`) and `scrubSentryEvent`: error reporting with the secrets taken out |
+| `@axiumine/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
+| `@axiumine/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
+| `@axiumine/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
+| `@axiumine/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
+| `@axiumine/qpanel-common/session/rateLimit` | `RATE_LIMITS` and `assertUnderRateLimit` |
+| `@axiumine/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
+| `@axiumine/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire; `KEYGRIP_ALGORITHM` |
+| `@axiumine/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
 
 ## Database
 
 ```ts
-import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
+import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
 
 const db = createDatabase({ connectionString: process.env.DATABASE_URL, max: 10, applicationName: 'qpanel-admin-resource' })
 // -> Kysely<Database>, over a pg Pool, with WithSchemaPlugin('qpanel') and CamelCasePlugin.
@@ -78,8 +78,8 @@ Redis client as its first argument (a structural type: the `@axiumine/koa-utils`
 fits as is, which the integration tests prove) and a `Keyspace` built from `REDIS_KEY`.
 
 ```ts
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { createSession, resolveRefreshSession, rotateSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createSession, resolveRefreshSession, rotateSession } from '@axiumine/qpanel-common/session/lifecycle'
 
 const keys = createKeyspace(process.env.REDIS_KEY) // 'qpanel_dev:': throws on anything else, a wrong environment included
 
@@ -216,7 +216,7 @@ The `x-introspectioncode` bypass of the koa-utils middleware is not carried over
 ## Credentials
 
 ```ts
-import { checkPassword, normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
+import { checkPassword, normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
 
 const email = normalizeEmail(raw) // 'owner@example.com', or null: not an address, or longer than EMAIL_MAX_LENGTH (254)
 const refusal = checkPassword(password, email) // a sentence for the person choosing it, or null when the password passes
@@ -242,7 +242,7 @@ module imports nothing from it and reads no variable.
 
 ```ts
 import * as Sentry from '@sentry/node'
-import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
+import { buildSentryOptions } from '@axiumine/qpanel-common/observability/sentry'
 
 // instrument.mts, loaded with `node --import`, before any module the SDK wraps.
 const options = buildSentryOptions(
@@ -283,7 +283,7 @@ The services and `qpanel-db-setup` can take their secrets from a self-hosted Inf
 variable of its own accord and logs nothing: the caller hands it the environment and `fetch`.
 
 ```ts
-import { describeInfisicalLoad, loadInfisicalSecrets } from '@thedoctorweb_agency/qpanel-common/config/infisical'
+import { describeInfisicalLoad, loadInfisicalSecrets } from '@axiumine/qpanel-common/config/infisical'
 
 const load = await loadInfisicalSecrets(process.env, {
   names: ['DATABASE_URL', 'REDIS_PASSWORD'],
@@ -322,7 +322,7 @@ It reads `NODE_EXTRA_CA_CERTS` from an env file too. CI has no `INFISICAL_*` set
 ## Role catalogues
 
 ```ts
-import { checkRoles } from '@thedoctorweb_agency/qpanel-common/catalogues/roles'
+import { checkRoles } from '@axiumine/qpanel-common/catalogues/roles'
 
 checkRoles('mongodb', ['readWrite@shop', 'myCustomRole']) // { known: ['readWrite@shop'], unknown: ['myCustomRole'] }
 ```
@@ -339,7 +339,7 @@ checkRoles('mongodb', ['readWrite@shop', 'myCustomRole']) // { known: ['readWrit
 ## Connection strings and create scripts
 
 ```ts
-import { buildConnectionOutputs } from '@thedoctorweb_agency/qpanel-common/connection/outputs'
+import { buildConnectionOutputs } from '@axiumine/qpanel-common/connection/outputs'
 
 // Before the reveal: every output that holds the password carries the fixed mask `********` in its place.
 const masked = buildConnectionOutputs({ instance, nodes, database, user, password: null })
@@ -411,7 +411,7 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
 ## SSH access
 
 ```ts
-import { buildSshOutputs } from '@thedoctorweb_agency/qpanel-common/connection/ssh'
+import { buildSshOutputs } from '@axiumine/qpanel-common/connection/ssh'
 
 const outputs = buildSshOutputs({ target, logins: [['publickey', 'password'], ['password']], jumps })
 ```
@@ -435,8 +435,8 @@ twice), `isSshUsername`, `parseSshLogin` / `formatSshLogin` (the stored `publick
 ## Encryption (ADR-007)
 
 ```ts
-import { readMasterKeyRing } from '@thedoctorweb_agency/qpanel-common/encryption/masterKeyRing'
-import { decryptSecret, encryptSecret, rewrapSecret } from '@thedoctorweb_agency/qpanel-common/encryption/secretCipher'
+import { readMasterKeyRing } from '@axiumine/qpanel-common/encryption/masterKeyRing'
+import { decryptSecret, encryptSecret, rewrapSecret } from '@axiumine/qpanel-common/encryption/secretCipher'
 
 const ring = readMasterKeyRing(process.env.QPANEL_MASTER_KEY_PATH) // the service reads the variable, the library takes a path
 
@@ -532,7 +532,7 @@ publish by hand, with `npm publish` or `npm stage publish`. Then each consumer's
 
 ## License
 
-`@thedoctorweb_agency/qpanel-common` is licensed under the **GNU Affero General Public License, version 3 or any later version**
+`@axiumine/qpanel-common` is licensed under the **GNU Affero General Public License, version 3 or any later version**
 (`AGPL-3.0-or-later`, the same license as `@axiumine/koa-utils`; ADR-018). The full text is in [`LICENSE`](./LICENSE), and the
-published tarball carries it. The package stays **private** on npmjs.org (`"access": "restricted"`): the license says what a
-recipient of the code may do, not who may download it.
+published tarball carries it. The package is **public** on npmjs.org (`"access": "public"`, parent ADR-045): anyone may download
+it, and the license says what they may do with it. Up to 0.10.0 it was the private `@thedoctorweb_agency/qpanel-common`.

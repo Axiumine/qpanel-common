@@ -8,6 +8,17 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-03
+
+First release as the **public** package `@axiumine/qpanel-common` (parent ADR-045). Up to 0.10.0 it was the private
+`@thedoctorweb_agency/qpanel-common`; the entries below name it as it was then.
+
+### Changed
+
+- ⚠️ **The package is renamed and public.** A consumer replaces `@thedoctorweb_agency/qpanel-common` with
+  `@axiumine/qpanel-common` in `package.json` and in every import; it needs no npm token for it any more.
+- `exports`, exported symbols and runtime behaviour are those of 0.10.0.
+
 ## [0.10.0] - 2026-12-01
 
 Released by pushing the tag `v0.10.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

@@ -371,7 +371,7 @@ describe('scrubSentryEvent: URL attributes', () => {
 
 describe('scrubSentryEvent: a whole event', () => {
   const frame = {
-    filename: 'file:///srv/app/node_modules/@thedoctorweb_agency/qpanel-common/dist/session/revoke.mjs',
+    filename: 'file:///srv/app/node_modules/@axiumine/qpanel-common/dist/session/revoke.mjs',
     function: 'async revokeSessionFamily',
     module: 'revoke',
     lineno: 12,
