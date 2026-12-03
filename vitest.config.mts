@@ -2,11 +2,12 @@ import './test/support/gateEnv.mts'
 
 import { defineConfig } from 'vitest/config'
 
-// Unit tests + coverage gate. Top-level `test/*.test.mts` only: the contract suite lives in test/contract/ and
-// runs under its own config, against the built dist/.
+// Unit tests + coverage gate. Top-level `test/*.test.mts`, the Redis suite and the fast-check properties; the contract
+// suite lives in test/contract/ and runs under its own config, against the built dist/.
 export default defineConfig({
   test: {
-    include: ['test/*.test.mts', 'test/integration/*.test.mts'],
+    // `.ts`, not `.mts`, on purpose: OpenSSF Scorecard's Fuzzing check only reads `*.ts` files that import fast-check.
+    include: ['test/*.test.mts', 'test/integration/*.test.mts', 'test/property/*.property.test.ts'],
     // Caps how long a test's name may be: the mutation gate selects tests by name, and past a size it cannot;
     // see the file.
     setupFiles: ['./vitest.testNames.mts'],

@@ -28,7 +28,7 @@ export default [
   // and exiting 0: silence that reads as a pass. The glob covers test/ and test/contract/; the root
   // `vitest.*.mts` files are the second half of the same hole.
   {
-    files: ['test/**/*.mts', 'vitest.*.mts'],
+    files: ['test/**/*.mts', 'test/property/**/*.ts', 'vitest.*.mts'],
     languageOptions: {
       parser: tsParser,
       parserOptions: { ecmaVersion: 'latest', sourceType: 'module' }

@@ -278,6 +278,57 @@ export function decodeSqlIdentifier(identifier: string): string {
   return inner.replaceAll(quote + quote, quote)
 }
 
+/** libpq's `conninfo_parse`: `key=value` pairs, a value bare or single-quoted, a backslash taking the next character. */
+export function parseConninfo(text: string): [string, string][] {
+  const pairs: [string, string][] = []
+  const space = /[ \t\n\v\f\r]/
+  let at = 0
+  const skipSpace = (): void => {
+    while (space.test(text.charAt(at))) at++
+  }
+
+  skipSpace()
+
+  while (at < text.length) {
+    const equals = text.indexOf('=', at)
+
+    if (equals === -1) throw new Error('missing "="')
+
+    const key = text.slice(at, equals)
+    let value = ''
+
+    at = equals + 1
+    skipSpace()
+
+    const quoted = text[at] === "'"
+
+    if (quoted) at++
+
+    for (;;) {
+      if (at >= text.length) {
+        if (quoted) throw new Error('unterminated quoted value')
+        break
+      }
+
+      const character = text.charAt(at)
+
+      if (quoted ? character === "'" : space.test(character)) {
+        at++
+        break
+      }
+      if (character === '\\') at++
+
+      value += text.charAt(at)
+      at++
+    }
+
+    pairs.push([key, value])
+    skipSpace()
+  }
+
+  return pairs
+}
+
 /** The password-shaped pieces of a masked or revealed output that must not appear when the output is masked. */
 export function secretFragments(password: string): string[] {
   const forms = [password, encodeURIComponent(password)]

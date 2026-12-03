@@ -6,5 +6,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.mts", "test/**/*.mts", "vitest*.mts"]
+  "include": ["src/**/*.mts", "test/**/*.mts", "test/property/**/*.ts", "vitest*.mts"]
 }

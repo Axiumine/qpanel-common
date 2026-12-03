@@ -99,6 +99,7 @@ the text around a failure, and for the master key file that text is a key: the m
 - The integration tests (`test/integration/`) need the Redis variables of `env.example`; without them they, and so `yarn test:cov`, fail (see also [Sessions](#sessions)).
 - In a linked worktree with no `.env`, the tests read the main working tree's one through `test/support/borrowedEnv.mts`, and the hooks through `.githooks/env-file.sh` (parent ADR-029). Nothing is copied, and a file in the worktree wins.
 - `yarn typecheck` (`tsconfig.test.json`) is the one that reads `test/` and the vitest configs.
+- ⚠️ The property tests (`test/property/*.property.test.ts`, fast-check) are `.ts`, not `.mts`, and each imports `fc from 'fast-check'`: OpenSSF Scorecard's Fuzzing check detects nothing else. `yarn test` and `yarn test:cov` run them; the mutation config does not (random inputs must not decide a mutant). A failure prints its seed and counterexample.
 - Reproduce a mutation survivor by applying the mutant to the source by hand and running `yarn test`.
 
 ## Mutation gate
