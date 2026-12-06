@@ -17,9 +17,9 @@
 #
 # ⚠️ Dependabot runs on GitHub's own infrastructure unless the organisation setting moves it to
 # the self-hosted runners. qPanel needs that setting: no npm token lives on GitHub, ever, so
-# Dependabot can only resolve what npmjs.org serves publicly, and
-# qPanel's private package, @thedoctorweb_agency/qpanel-db-setup, is not one of those: the services
-# that use it `ignore` it for that reason.
+# Dependabot can only resolve what npmjs.org serves publicly, and every qPanel package is public
+# (ADR-045, ADR-048); the services `ignore` @axiumine/qpanel-common and @axiumine/qpanel-db-setup all
+# the same, because their ranges move by hand.
 #
 # ⚠️ YAML forbids tabs.
 # The contract gate (`yarn test:contract`, .githooks/pre-push) is hook-only: .github/workflows/gates.yml is
