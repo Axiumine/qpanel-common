@@ -8,6 +8,53 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-14
+
+Released by pushing the tag `v0.12.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+⚠️ Behaviour changes a consumer sees: a control character in any connection text is now refused, a login that counts only failures
+is possible (`RATE_LIMITS.loginEmail` is deprecated), `RefreshRefusedError` has a `revoked` field, and `readAccessSession` answers
+`undefined` for a token that does not start with `access:`.
+
+### Fixed
+
+- `checkPassword` finds the name of the email when it ends in a Greek capital sigma (`ΝΙΚΟΣ@…` against `ΝΙΚΟΣabcdef12`): `toLowerCase` wrote
+  `ς` in one and `σ` in the other. Both sides are folded the same way.
+- `normalizeEmail` refuses a control character (NUL, and the rest of C0, DEL and C1): PostgreSQL refuses NUL in a `text`, so an address with
+  one made a 500 instead of a 401.
+- `constantTimeEquals('\ud800', '\ufffd')` was `true`: UTF-8 writes every lone surrogate as U+FFFD. The strings are digested as UTF-16.
+- The connection builders no longer throw `URIError` for a lone surrogate in a MongoDB `authSource` param: `resolveConnection` refuses
+  the text params (`authSource`, `charset`, `collation`) that are not text.
+- `resolveConnection` refuses a control character (ESC, C0, DEL, C1) in every text field, as the SSH builder always did: a stored value
+  could act when the generated command was pasted into a terminal.
+- Two SSH hosts of one route that give the same config alias (`Web 1` and `web-1`) get different ones (`-2`, `-3`): `ssh` uses the first
+  block of a name it finds, so the second host's block, and any `ProxyJump` that names it, reached the first.
+- `readMasterKeyRing` opens the file once with `O_NOFOLLOW` and checks the descriptor (`fstat`): a regular file, owned by the user that runs
+  the process, with no group or other permission. It checked the path with `lstat` and opened it again, so a file swapped in between was read
+  unchecked; a named pipe no longer blocks it.
+- `readAccessSession` answers `undefined`, and reads nothing, for a token that is not an `access:` token: a refresh hash holds an `adminId` too.
+- The Sentry scrubber also takes out `Authorization: Basic …`, JSON Web Tokens, a JSON member whose name holds `token`, `password`, `passwd`,
+  `secret` or `authorization`, and the values graphql-js quotes in its messages (`got invalid value "…"`, `found "…"`, `Value "…" does not
+  exist`, `Unexpected Name "…"`).
+- The comment of `wrapKeygripKeys` said the version as AAD stopped a rollback of the key set. It does not: an old record is a consistent pair.
+
+### Added
+
+- **Login limits that count failures** (parent ADR-049): `RATE_LIMITS.loginFailure` (10 failed logins an hour per email and client network)
+  and `loginGlobal` (300 an hour per email), with `assertBelowRateLimit`, `recordRateLimitHit`, `clearRateLimit` and `pairIdentity`. One LAN
+  host that knows the admin's email could keep the login refused for everyone: `loginEmail` counted every attempt for all callers together.
+  `loginEmail` stays one release, deprecated.
+- `networkIdentity(address)`: an IPv4 address as it is, an IPv6 address as its /64 (a host is given a whole /64), an IPv4-mapped one as the
+  IPv4 address it wraps. Limits keyed on a full IPv6 address gave a host with a /64 as many counters as it liked.
+- `RefreshRefusedError.revoked`: whether the walk of the lineage removed a session. A replay of a consumed token can come any number of times
+  and only the first removes anything, so a service audits when `revoked` is `true` (it wrote a row per replay into an append-only table).
+- `withholdText` in `observability/sentry`, which the four services had a copy of (parent ADR-028).
+
+### Changed
+
+- `package.json` has no `postinstall`: a public package runs nothing when it is installed. The hooks are armed by the workspace's
+  `scripts/bootstrap.sh`, or by `yarn hooks:install`.
+
 ## [0.11.0] - 2026-12-03
 
 First release as the **public** package `@axiumine/qpanel-common` (parent ADR-045). Up to 0.10.0 it was the private

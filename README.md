@@ -31,12 +31,12 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@axiumine/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@axiumine/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
-| `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`) and `scrubSentryEvent`: error reporting with the secrets taken out |
+| `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`), `withholdText` (no error text leaves the process) and `scrubSentryEvent`: error reporting with the secrets taken out |
 | `@axiumine/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
 | `@axiumine/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
 | `@axiumine/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
 | `@axiumine/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
-| `@axiumine/qpanel-common/session/rateLimit` | `RATE_LIMITS` and `assertUnderRateLimit` |
+| `@axiumine/qpanel-common/session/rateLimit` | `RATE_LIMITS`, `assertUnderRateLimit` (counts, then refuses), `assertBelowRateLimit` and `recordRateLimitHit` (the pair that counts only what failed), `clearRateLimit`, `pairIdentity` and `networkIdentity` |
 | `@axiumine/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
 | `@axiumine/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire; `KEYGRIP_ALGORITHM` |
 | `@axiumine/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
@@ -85,7 +85,8 @@ import { createSession, resolveRefreshSession, rotateSession } from '@axiumine/q
 
 const keys = createKeyspace(process.env.REDIS_KEY) // 'qpanel_dev:': throws on anything else, a wrong environment included
 
-// login: the password is already checked, and so are assertUnderRateLimit(…, RATE_LIMITS.loginIp / loginEmail, …)
+// login: before bcrypt, assertUnderRateLimit(…, RATE_LIMITS.loginIp, networkIdentity(ip)) and assertBelowRateLimit(…, loginFailure,
+// pairIdentity(email, networkIdentity(ip))) and (…, loginGlobal, email); after a wrong password, recordRateLimitHit on the last two
 // adminId is ADMIN_ID ('1') from db/schema: there is one admin, and admin.id is CHECK (id = 1)
 const { accessToken, refreshToken } = await createSession(redis, keys, { adminId, claims: { email }, rememberMe })
 // the refresh service: `verifySignedRefreshToken` (koa-utils) returns 'refresh:<uuid>'
@@ -123,7 +124,9 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   `logoutSession` when it changed.
 - **Reuse detection, 10 s grace.** A consumed token presented again within `GRACE_SECONDS` (10) is a lost multi-tab race
   (`RefreshRaceRetryError`, nothing revoked). After that it is theft: the whole lineage (`familyId`) is revoked and the caller gets
-  `RefreshRefusedError('replayed', familyId, adminId)`, the same answer as an expired token, with the ids for the audit log.
+  `RefreshRefusedError('replayed', familyId, adminId, revoked)`, the same answer as an expired token, with the ids for the audit log.
+  `revoked` is `true` only when the walk removed a session: a replay of the same token again finds nothing, so a service audits
+  the refusals whose `revoked` is `true` and writes no row for the others.
 - **Revocation.** `logoutSession` ends the login a refresh token belongs to (both halves of the session it names, its index
   field, and every key of its family), `revokeAllSessions(adminId)` ends every session of the account through its index,
   `revokeSessionFamily(familyId)` ends one lineage. An email change, or a password reset from outside any session, is
@@ -149,9 +152,15 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   access key is still deleted), `true` otherwise. An access hash minted by 0.1.0 has no `familyId`: it ends only itself, and
   expires within 90 minutes. The account index is left alone: its field carries its own TTL and `revokeAllSessions` tolerates a
   stale one. Without the cookie `logoutSession` could end the access half only; this is the call for that case.
-- **Rate limits** (`RATE_LIMITS`, fixed window): `loginIp` 20 per 15 min, `loginEmail` 50 per hour, `refreshToken` 20 per minute,
+- **Rate limits** (`RATE_LIMITS`, fixed window): `loginIp` 20 attempts per 15 min per client network, `loginFailure` 10 **failed**
+  logins per hour per email and client network together, `loginGlobal` 300 failed logins per hour per email, `refreshToken` 20 per minute,
   `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `emailChange` 5 per hour, `passwordChange` 10 per admin per hour (counted before the password is looked at), `emailConfirm` 20 per client address per hour.
-  `assertUnderRateLimit` throws `RateLimitError`.
+  `loginEmail` (50 a hour for everyone together, which one host could spend to lock the admin out) is deprecated and goes at the next release.
+  `assertUnderRateLimit` counts and throws `RateLimitError`. A limit that counts **failures** is read before the work
+  (`assertBelowRateLimit`, one `GET`, nothing counted) and written after it failed (`recordRateLimitHit`), and a success may
+  `clearRateLimit` its own counter. `networkIdentity(address)` is what a client is counted by: an IPv4 address, or the /64 prefix of an
+  IPv6 one (a host is given a whole /64, so one counter per full address would be no limit), and the IPv4 address inside an IPv4-mapped one.
+  `pairIdentity(a, b)` joins two values into one identity. The policy is parent ADR-049.
 - **One-shot tokens.** The first-run setup token (`issueSetupToken` mints it, the service prints it once; Redis holds its SHA-256
   for a week) and the email-change token (`email-change:<sha256>` holds the pending change for 24 h). Neither check consumes the
   token: the caller deletes it after its database write commits.
@@ -259,6 +268,8 @@ if (options !== undefined) Sentry.init(options)
   Otherwise: every `dataCollection` category off (the GraphQL document and the source context lines included), logs and metrics
   off (they do not pass through `beforeSend`), no incoming request body, no `sendDefaultPii`, no TLS option (a collector behind a
   private CA: `NODE_EXTRA_CA_CERTS`), `environment` `unknown` when none is given.
+- `withholdText(event)` runs first on every error event: the message of each exception becomes `[Filtered]` and the message, log entry,
+  extra data, breadcrumbs, request and user go (parent ADR-028). The class and the stack frames stay.
 - `scrubSentryEvent(event)` is wired as `beforeSend` and `beforeSendTransaction`. It answers a **copy**, never changing its
   argument, or `null`, which makes the SDK drop the event, if anything throws while it reads it.
 - **Keys removed, at any depth**, compared lower-case and without `-` and `_`: whole names (`request`, `user`, `headers`,
@@ -373,7 +384,9 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
 
 - Input it cannot write safely throws `ConnectionInputError` with a fixed message that names the field and never the value: no
   node (a MongoDB DNS seed list apart), a host that is not a host name, an IPv4 or an IPv6 address, a port outside 1 to
-  65535, an empty user name or password, text with a NUL or a lone surrogate.
+  65535, an empty user name or password, text with a control character (C0, DEL or C1: NUL, a tab, a line break and the escape
+  character among them, since a generated command is pasted into a terminal) or a lone surrogate, in any field, a text param of the
+  instance (`authSource`, `charset`, `collation`) included.
 - A MongoDB node on port 27017, the default, is written as its host alone wherever the hosts are listed (the URIs and the snippets
   built from them, `mongosh --host`, `MONGODB_HOSTS`); any other port is written. The other engines always write the port.
 - A node's IPv6 address is taken bare (`2001:db8::5`, as the services store it) or in brackets: the builders put the brackets on
