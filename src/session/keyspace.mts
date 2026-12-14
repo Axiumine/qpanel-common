@@ -1,5 +1,6 @@
 import { hashSessionToken, sha256Hex } from './digest.mjs'
 import { SessionInputError } from './errors.mjs'
+import { createSessionSigner, type SessionSigner } from './sessionMac.mjs'
 
 /**
  * A `REDIS_KEY`: `qpanel_<env>:`, with the trailing colon (the helpers concatenate it as is), and for the integration
@@ -46,6 +47,8 @@ function segment(value: string): string {
 export interface Keyspace {
   /** The `REDIS_KEY` these keys were built from, trailing colon included. */
   readonly prefix: string
+  /** Seals the session hashes a service writes and opens the ones it reads (S-01): `sessionMac.mts`. */
+  readonly signer: SessionSigner
   /** `<prefix><sha256 of the prefixed token>`: a hash holding one session, access or refresh. */
   session(prefixedToken: string): string
   /** `<prefix>used:<sha256>`: the marker a rotation leaves for the refresh token it consumed. */
@@ -68,11 +71,16 @@ export interface Keyspace {
   keygrip(): string
 }
 
-export function createKeyspace(prefix: string): Keyspace {
+/**
+ * `macKey` is `deriveSessionMacKey(readKek(process.env.KEYGRIP_KEK))`. ⚠️ **It is required, not optional**: a keyspace with no key would
+ * write sessions nobody can check, and the day that reached production every session would be open to a Redis writer again (S-01).
+ */
+export function createKeyspace(prefix: string, macKey: Buffer): Keyspace {
   assertRedisPrefix(prefix)
 
   return {
     prefix,
+    signer: createSessionSigner(macKey),
     session: (prefixedToken) => `${prefix}${hashSessionToken(prefixedToken)}`,
     tombstone: (prefixedRefreshToken) => `${prefix}used:${hashSessionToken(prefixedRefreshToken)}`,
     refreshClaim: (prefixedRefreshToken) => `${prefix}claim:${hashSessionToken(prefixedRefreshToken)}`,

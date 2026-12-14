@@ -32,7 +32,8 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@axiumine/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
 | `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`), `withholdText` (no error text leaves the process) and `scrubSentryEvent`: error reporting with the secrets taken out |
-| `@axiumine/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY)`: every Redis key the services touch, and `assertRedisPrefix` |
+| `@axiumine/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY, macKey)`: every Redis key the services touch, and the signer that seals sessions; `assertRedisPrefix` |
+| `@axiumine/qpanel-common/session/sessionMac` | `deriveSessionMacKey(kek)` (the key sessions are sealed with, from `KEYGRIP_KEK`), `createSessionSigner`, `SESSION_MAC_FIELD` |
 | `@axiumine/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
 | `@axiumine/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
 | `@axiumine/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
@@ -80,10 +81,13 @@ Redis client as its first argument (a structural type: the `@axiumine/koa-utils`
 fits as is, which the integration tests prove) and a `Keyspace` built from `REDIS_KEY`.
 
 ```ts
+import { readKek } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { createSession, resolveRefreshSession, rotateSession } from '@axiumine/qpanel-common/session/lifecycle'
+import { deriveSessionMacKey } from '@axiumine/qpanel-common/session/sessionMac'
 
-const keys = createKeyspace(process.env.REDIS_KEY) // 'qpanel_dev:': throws on anything else, a wrong environment included
+// 'qpanel_dev:': throws on anything else, a wrong environment included. The second argument seals every session (S-01, ADR-050).
+const keys = createKeyspace(process.env.REDIS_KEY, deriveSessionMacKey(readKek(process.env.KEYGRIP_KEK)))
 
 // login: before bcrypt, assertUnderRateLimit(…, RATE_LIMITS.loginIp, networkIdentity(ip)) and assertBelowRateLimit(…, loginFailure,
 // pairIdentity(email, networkIdentity(ip))) and (…, loginGlobal, email); after a wrong password, recordRateLimitHit on the last two
@@ -105,6 +109,12 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
 
 ### What it does
 
+- **A session is sealed (S-01, ADR-050).** Both hashes (access and refresh) carry a field `mac`: an HMAC-SHA-256 over the Redis key and
+  every other field, made with a key derived (HKDF) from `KEYGRIP_KEK`, which the four services hold and Redis never sees. Every read
+  goes through `readSessionHash`, and a hash with no seal, a wrong one, a changed, added or missing field, or one copied to another key
+  is **no session**: `readAccessSession` answers `undefined`, `resolveRefreshSession` throws `missing`, `logoutAccessSession` ends nothing.
+  Whoever has the Redis password can still delete a session (an outage, nothing else) but cannot write one. A session minted before 0.13.0
+  has no seal and ends at the deploy; so does every session when the KEK changes.
 - **Keys are digests, never tokens.** A session lives at `<REDIS_KEY><sha256 of 'access:<uuid>'>` (the digest of the **prefixed**
   token), so a dump of Redis lists no credential. Rate-limit identities (addresses, emails) and email-change tokens are digested too.
 - **Lifetime.** Access token: a random 30 to 90 minutes. Refresh session: an absolute cap of 1 day, or 30 days with `rememberMe`

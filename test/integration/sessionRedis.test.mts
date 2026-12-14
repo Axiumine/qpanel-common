@@ -24,6 +24,7 @@ import {
 import { assertUnderRateLimit, RATE_LIMITS } from '../../src/session/rateLimit.mts'
 import { logoutAccessSession, logoutSession, revokeAllSessions, revokeOtherSessions } from '../../src/session/revoke.mts'
 import { readAccessSession } from '../../src/session/sessionData.mts'
+import { OTHER_MAC_KEY, TEST_MAC_KEY } from '../support/macKey.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 
 /**
@@ -45,8 +46,37 @@ afterAll(async () => {
 
 /** A keyspace of its own, so one test never sees another's keys. */
 function freshKeys(): Keyspace {
-  return createKeyspace(run.fresh())
+  return createKeyspace(run.fresh(), TEST_MAC_KEY)
 }
+
+// S-01 (ADR-050) against a real cluster: the session a Redis writer makes with `HSET` is refused, and so is the real one, copied.
+describe('a session written to Redis by hand', () => {
+  it('is no session, however well formed, and a real one copied under another token is none either', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+    const login = await createSession(cluster, keys, { adminId: '7', claims: claims('admin@example.com'), rememberMe: false })
+    const realAccess = keys.session(`access:${login.accessToken}`)
+    const copied = keys.session('access:copied-by-an-attacker')
+    const forged = keys.session('access:forged-by-an-attacker')
+
+    // What an attacker with the Redis password can do: read the real hash, and write whatever they like.
+    await cluster.hSet(forged, { adminId: '7', email: 'admin@example.com', familyId: 'whatever' })
+    await cluster.hSet(copied, await cluster.hGetAll(realAccess))
+    await cluster.expire(forged, 60)
+    await cluster.expire(copied, 60)
+
+    expect(await readAccessSession(cluster, keys, 'access:forged-by-an-attacker')).toBeUndefined()
+    expect(await readAccessSession(cluster, keys, 'access:copied-by-an-attacker')).toBeUndefined()
+    expect(await readAccessSession(cluster, keys, `access:${login.accessToken}`)).toEqual({
+      adminId: '7',
+      email: 'admin@example.com',
+      familyId: expect.any(String) as string
+    })
+    expect(
+      await readAccessSession(cluster, createKeyspace(keys.prefix, OTHER_MAC_KEY), `access:${login.accessToken}`)
+    ).toBeUndefined()
+  })
+})
 
 describe('login, refresh, rotation, replay and logout on a cluster', () => {
   it('walks a session through its whole life', async () => {

@@ -14,8 +14,9 @@ import {
   revokeSessionFamily
 } from '../src/session/revoke.mts'
 import { fakeEnv, FakeRedis, withOverrides } from './support/fakeRedis.mts'
+import { seedSealed, TEST_MAC_KEY } from './support/macKey.mts'
 
-const keys = createKeyspace('qpanel_dev:')
+const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 
 describe('revokeSessionFamily', () => {
@@ -134,8 +135,8 @@ describe('revokeAllSessions', () => {
     const accessKey = keys.session(`access:${name}`)
     const field = sha(`refresh:${name}`)
 
-    fake.seedHash(refreshKey, { adminId: '7', accessKey })
-    fake.seedHash(accessKey, { adminId: '7' })
+    seedSealed(fake, refreshKey, { adminId: '7', accessKey })
+    seedSealed(fake, accessKey, { adminId: '7' })
     fake.addField(index, field, '1')
 
     return { field, refreshKey, accessKey }
@@ -272,8 +273,8 @@ describe('revokeOtherSessions', () => {
     const accessKey = keys.session(`access:${name}`)
     const field = sha(`refresh:${name}`)
 
-    fake.seedHash(refreshKey, { adminId: '7', accessKey, ...(familyId === undefined ? {} : { familyId }) })
-    fake.seedHash(accessKey, { adminId: '7' })
+    seedSealed(fake, refreshKey, { adminId: '7', accessKey, ...(familyId === undefined ? {} : { familyId }) })
+    seedSealed(fake, accessKey, { adminId: '7' })
     fake.addField(index, field, '1')
 
     return { field, refreshKey, accessKey }
@@ -454,8 +455,8 @@ describe('logoutSession', () => {
   const tombstone = keys.tombstone(refreshToken)
 
   async function seed(fake: FakeRedis): Promise<void> {
-    fake.seedHash(refreshKey, { adminId: '7', familyId: 'fam', accessKey })
-    fake.seedHash(accessKey, { adminId: '7' })
+    seedSealed(fake, refreshKey, { adminId: '7', familyId: 'fam', accessKey })
+    seedSealed(fake, accessKey, { adminId: '7' })
     fake.seedHash(index, { [sha(refreshToken)]: '1', [sha('refresh:other')]: '2' })
     await fake.sAdd(family, [accessKey, refreshKey])
     fake.calls = []
@@ -499,7 +500,7 @@ describe('logoutSession', () => {
   it('answers false for a session that is already gone, and still drops the presented access token', async () => {
     const fake = new FakeRedis()
 
-    fake.seedHash(accessKey, { adminId: '7' })
+    seedSealed(fake, accessKey, { adminId: '7' })
 
     expect(await logoutSession(fake, keys, { prefixedRefreshToken: refreshToken, prefixedAccessToken: accessToken })).toBe(false)
     expect(fake.calls).toEqual([
@@ -519,7 +520,7 @@ describe('logoutSession', () => {
   ])('ends a session that %s on its own, and answers true', async (_name, lineage) => {
     const fake = new FakeRedis()
 
-    fake.seedHash(refreshKey, { adminId: '7', accessKey, ...lineage })
+    seedSealed(fake, refreshKey, { adminId: '7', accessKey, ...lineage })
 
     expect(await logoutSession(fake, keys, { prefixedRefreshToken: refreshToken })).toBe(true)
     expect(fake.commands).not.toContain('sMembers')
@@ -529,7 +530,7 @@ describe('logoutSession', () => {
   it('ends the family of a session that names no account, and answers true', async () => {
     const fake = new FakeRedis()
 
-    fake.seedHash(refreshKey, { familyId: 'fam' })
+    seedSealed(fake, refreshKey, { familyId: 'fam' })
     await fake.sAdd(family, [refreshKey])
     fake.calls = []
 
@@ -699,8 +700,8 @@ describe('logoutAccessSession', () => {
     const accessKey = keys.session('access:old')
     const refreshKey = keys.session('refresh:old')
 
-    fake.seedHash(accessKey, { adminId: '7', email: 'admin@example.com' })
-    fake.seedHash(refreshKey, { adminId: '7', familyId: 'fam', accessKey })
+    seedSealed(fake, accessKey, { adminId: '7', email: 'admin@example.com' })
+    seedSealed(fake, refreshKey, { adminId: '7', familyId: 'fam', accessKey })
 
     expect(await logoutAccessSession(fake, keys, 'access:old')).toBe(true)
     expect(fake.calls).toEqual([
@@ -711,11 +712,25 @@ describe('logoutAccessSession', () => {
     expect(fake.hash(refreshKey)).toBeDefined()
   })
 
+  // S-01: the family a forged hash names is not walked, so a Redis writer cannot make a logout end somebody else's login.
+  it('answers false for an access hash nobody sealed, ends no family, and still deletes its key', async () => {
+    const fake = new FakeRedis()
+    const accessKey = keys.session('access:forged')
+
+    fake.seedHash(accessKey, { adminId: '7', familyId: 'victim-family' })
+
+    expect(await logoutAccessSession(fake, keys, 'access:forged')).toBe(false)
+    expect(fake.calls).toEqual([
+      ['hGetAll', accessKey],
+      ['del', accessKey]
+    ])
+  })
+
   it('reads an empty familyId as none, and never builds the key of a family with no name', async () => {
     const fake = new FakeRedis()
     const accessKey = keys.session('access:blank')
 
-    fake.seedHash(accessKey, { adminId: '7', familyId: '' })
+    seedSealed(fake, accessKey, { adminId: '7', familyId: '' })
 
     expect(await logoutAccessSession(fake, keys, 'access:blank')).toBe(true)
     expect(fake.calls).toEqual([
@@ -740,7 +755,7 @@ describe('logoutAccessSession', () => {
     const accessKey = keys.session('access:noadmin')
     const family = keys.family('fam')
 
-    fake.seedHash(accessKey, { email: 'admin@example.com', familyId: 'fam' })
+    seedSealed(fake, accessKey, { email: 'admin@example.com', familyId: 'fam' })
     fake.seedHash('member', { adminId: '7' })
     await fake.sAdd(family, ['member'])
     fake.calls = []

@@ -11,8 +11,9 @@ import {
   unindexSession
 } from '../src/session/sessionData.mts'
 import { FakeRedis } from './support/fakeRedis.mts'
+import { OTHER_MAC_KEY, seedSealed, TEST_MAC_KEY } from './support/macKey.mts'
 
-const keys = createKeyspace('qpanel_dev:')
+const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 
 describe('readSessionHash', () => {
@@ -20,7 +21,7 @@ describe('readSessionHash', () => {
     const fake = new FakeRedis()
     const key = keys.session('access:t')
 
-    fake.seedHash(key, { adminId: '1', email: 'a@x.it' })
+    seedSealed(fake, key, { adminId: '1', email: 'a@x.it' })
 
     const hash = await readSessionHash(fake, keys, 'access:t')
 
@@ -37,11 +38,53 @@ describe('readSessionHash', () => {
   })
 })
 
+// S-01 (ADR-050): a session is a hash that this package sealed. Whoever writes Redis by hand has the password and not the KEK, so what
+// they write has no valid seal, and it is no session. Every case below is a hash a Redis writer can make with `HSET`.
+describe('a session hash that is not sealed, or not sealed for its key', () => {
+  const FIELDS = { adminId: '1', email: 'a@x.it', familyId: 'fam' }
+  const sealedBy = (key: string, fields: Record<string, string>, macKey: Buffer = TEST_MAC_KEY): Record<string, string> =>
+    createKeyspace('qpanel_dev:', macKey).signer.seal(key, fields)
+
+  it('is read as it was written, without the seal, when it is sealed for its key', async () => {
+    const fake = new FakeRedis()
+    const key = keys.session('access:t')
+
+    fake.seedHash(key, sealedBy(key, FIELDS))
+
+    expect(await readSessionHash(fake, keys, 'access:t')).toEqual(FIELDS)
+    expect(await readAccessSession(fake, keys, 'access:t')).toEqual(FIELDS)
+  })
+
+  it.each([
+    ['written by hand, with no seal', (): Record<string, string> => FIELDS],
+    [
+      'sealed with another key (a forger who knows the algorithm and not the KEK)',
+      (key: string) => sealedBy(key, FIELDS, OTHER_MAC_KEY)
+    ],
+    ['changed after it was sealed: another admin', (key: string) => ({ ...sealedBy(key, FIELDS), adminId: '2' })],
+    ['changed after it was sealed: a field added', (key: string) => ({ ...sealedBy(key, FIELDS), role: 'x' })],
+    [
+      'changed after it was sealed: the family removed',
+      (key: string) => ({ ...sealedBy(key, { adminId: '1', email: 'a@x.it' }), familyId: 'fam' })
+    ],
+    ['a valid session of another token, copied here', () => sealedBy(keys.session('access:victim'), FIELDS)],
+    ['a refresh session, copied under an access key', () => sealedBy(keys.session('refresh:t'), FIELDS)]
+  ])('is no session when it is %s', async (_name, hash) => {
+    const fake = new FakeRedis()
+    const key = keys.session('access:t')
+
+    fake.seedHash(key, hash(key))
+
+    expect(await readSessionHash(fake, keys, 'access:t')).toEqual({})
+    expect(await readAccessSession(fake, keys, 'access:t')).toBeUndefined()
+  })
+})
+
 describe('readAccessSession', () => {
   it('answers the hash when it carries an adminId', async () => {
     const fake = new FakeRedis()
 
-    fake.seedHash(keys.session('access:t'), { adminId: '1', email: 'a@x.it' })
+    seedSealed(fake, keys.session('access:t'), { adminId: '1', email: 'a@x.it' })
 
     expect(await readAccessSession(fake, keys, 'access:t')).toEqual({ adminId: '1', email: 'a@x.it' })
   })
@@ -49,8 +92,8 @@ describe('readAccessSession', () => {
   it('answers undefined for a miss, for a hash with no adminId and for an empty one', async () => {
     const fake = new FakeRedis()
 
-    fake.seedHash(keys.session('access:noadmin'), { email: 'a@x.it' })
-    fake.seedHash(keys.session('access:empty'), { adminId: '' })
+    seedSealed(fake, keys.session('access:noadmin'), { email: 'a@x.it' })
+    seedSealed(fake, keys.session('access:empty'), { adminId: '' })
 
     expect(await readAccessSession(fake, keys, 'access:none')).toBeUndefined()
     expect(await readAccessSession(fake, keys, 'access:noadmin')).toBeUndefined()
@@ -65,7 +108,7 @@ describe('readAccessSession, for a token that is not an access token', () => {
     async (token) => {
       const fake = new FakeRedis()
 
-      fake.seedHash(keys.session(token), { adminId: '1', familyId: 'fam', accessKey: 'k' })
+      seedSealed(fake, keys.session(token), { adminId: '1', familyId: 'fam', accessKey: 'k' })
 
       expect(await readAccessSession(fake, keys, token)).toBeUndefined()
       expect(fake.calls).toEqual([])
@@ -75,7 +118,7 @@ describe('readAccessSession, for a token that is not an access token', () => {
   it('still reads the token that starts with the access prefix, and only the prefix decides', async () => {
     const fake = new FakeRedis()
 
-    fake.seedHash(keys.session('access:'), { adminId: '2' })
+    seedSealed(fake, keys.session('access:'), { adminId: '2' })
 
     expect(await readAccessSession(fake, keys, 'access:')).toEqual({ adminId: '2' })
   })

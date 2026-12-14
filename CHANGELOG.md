@@ -8,6 +8,28 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-14
+
+Released by pushing the tag `v0.13.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
+
+⚠️ **Breaking, for the four services and nobody else: `createKeyspace(prefix, macKey)` takes a second argument, and every session hash is sealed (S-01,
+ADR-050).** Every session minted before this release is refused at the first read: the admin logs in again once. Nothing is deployed yet.
+
+### Added
+
+- `session/sessionMac`: `deriveSessionMacKey(kek)` (HKDF-SHA-256 of the decoded `KEYGRIP_KEK`, `info` `qpanel/session-mac/v1`, 32 bytes),
+  `createSessionSigner(macKey)` (`seal` and `open`), `SESSION_MAC_FIELD` and `SESSION_MAC_KEY_BYTES`. The seal is an HMAC-SHA-256 over JSON of
+  `[context, redis key, sorted [name, value] pairs]`, compared in constant time.
+- `Keyspace.signer`. `createKeyspace(prefix, macKey)` refuses a key that is not 32 bytes: a keyspace with no key would write sessions nobody can check.
+
+### Changed
+
+- `createSession` and `rotateSession` write the access and the refresh hash with their seal. `readSessionHash`, and so `readAccessSession`,
+  `resolveRefreshSession` and `logoutAccessSession`, treat a hash that is not sealed for its key and its fields as a miss: a hash made with `HSET` by
+  whoever has the Redis password (it crosses the LAN, and it is in the services' environment) no longer logs anybody in, and no longer lets a
+  logout end somebody else's login. A hash copied from one key to another is refused as well, because the key is sealed with the fields.
+- A Redis writer can still delete a session, a tombstone or a counter: an outage, not a forgery (ADR-016, ADR-050).
+
 ## [0.12.0] - 2026-12-14
 
 Released by pushing the tag `v0.12.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

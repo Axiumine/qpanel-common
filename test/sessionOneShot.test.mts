@@ -16,8 +16,9 @@ import {
   SETUP_TOKEN_TTL_SECONDS
 } from '../src/session/oneShotTokens.mts'
 import { FakeRedis } from './support/fakeRedis.mts'
+import { TEST_MAC_KEY } from './support/macKey.mts'
 
-const keys = createKeyspace('qpanel_dev:')
+const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 const fixed = (byte: number) => (size: number) => Buffer.alloc(size, byte)
 

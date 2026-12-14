@@ -14,9 +14,14 @@ import {
   type SessionEnv
 } from '../src/session/lifecycle.mts'
 import { revokeAllSessions, revokeSessionFamily } from '../src/session/revoke.mts'
+import { createSessionSigner } from '../src/session/sessionMac.mts'
 import { fakeEnv, FakeRedis, withOverrides } from './support/fakeRedis.mts'
+import { OTHER_MAC_KEY, seedSealed, TEST_MAC_KEY, TEST_SIGNER, unsealed } from './support/macKey.mts'
 
-const keys = createKeyspace('qpanel_dev:')
+const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+
+/** The fields a service writes for `key`: the fields and their seal, which is a function of both. */
+const sealedAs = (key: string, fields: Record<string, string>): Record<string, string> => TEST_SIGNER.seal(key, fields)
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -49,11 +54,17 @@ describe('createSession', () => {
 
     expect(tokens).toEqual({ accessToken: uuid(2), refreshToken: uuid(3) })
     expect(fake.calls).toEqual([
-      ['hSet', keyAccess, { email: 'admin@example.com', adminId: '7', familyId: uuid(1) }],
+      ['hSet', keyAccess, sealedAs(keyAccess, { email: 'admin@example.com', adminId: '7', familyId: uuid(1) })],
       [
         'hSet',
         keyRefresh,
-        { adminId: '7', familyId: uuid(1), originalLogin: String(fake.now), sessionCapDays: '1', accessKey: keyAccess }
+        sealedAs(keyRefresh, {
+          adminId: '7',
+          familyId: uuid(1),
+          originalLogin: String(fake.now),
+          sessionCapDays: '1',
+          accessKey: keyAccess
+        })
       ],
       ['expire', keyAccess, 3600],
       ['expire', keyRefresh, 86_400],
@@ -93,7 +104,7 @@ describe('createSession', () => {
 
     await createSession(fake, keys, { adminId: '7', claims: { adminId: 'evil', email: 'a@x.it' }, rememberMe: false }, env)
 
-    expect(fake.hash(keys.session(`access:${uuid(2)}`))).toEqual({ adminId: '7', email: 'a@x.it', familyId: uuid(1) })
+    expect(unsealed(fake, keys.session(`access:${uuid(2)}`))).toEqual({ adminId: '7', email: 'a@x.it', familyId: uuid(1) })
   })
 
   it('does not let a claim named familyId win: the access hash names the lineage the refresh hash names', async () => {
@@ -101,10 +112,10 @@ describe('createSession', () => {
 
     await createSession(fake, keys, { adminId: '7', claims: { familyId: 'evil', email: 'a@x.it' }, rememberMe: false }, env)
 
-    const access = fake.hash(keys.session(`access:${uuid(2)}`))
+    const access = unsealed(fake, keys.session(`access:${uuid(2)}`))
 
     expect(access).toEqual({ adminId: '7', email: 'a@x.it', familyId: uuid(1) })
-    expect(access?.['familyId']).toBe(fake.hash(keys.session(`refresh:${uuid(3)}`))?.['familyId'])
+    expect(access?.['familyId']).toBe(unsealed(fake, keys.session(`refresh:${uuid(3)}`))?.['familyId'])
   })
 
   it('takes the long cap only for the boolean true', async () => {
@@ -167,7 +178,7 @@ describe('createSession', () => {
     const before = Date.now()
     const tokens = await createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: false })
     const after = Date.now()
-    const refresh = fake.hash(keys.session(`refresh:${tokens.refreshToken}`))
+    const refresh = unsealed(fake, keys.session(`refresh:${tokens.refreshToken}`))
     const accessTtl = fake.ttlOf(keys.session(`access:${tokens.accessToken}`)) ?? 0
 
     expect(tokens.accessToken).toMatch(UUID_V4)
@@ -520,7 +531,7 @@ describe('resolveRefreshSession', () => {
       if (value === undefined) delete hash[field]
       else hash[field] = value
 
-      fake.seedHash(keys.session('refresh:bad'), hash)
+      seedSealed(fake, keys.session('refresh:bad'), hash)
 
       const error = await resolveRefreshSession(fake, keys, { refreshToken: 'refresh:bad', readClaims }, env).catch(
         (e: unknown) => e
@@ -532,10 +543,43 @@ describe('resolveRefreshSession', () => {
       expect(fake.value(keys.refreshClaim('refresh:bad'))).toBeUndefined()
     })
 
+    // S-01: a refresh hash a Redis writer made is no session, whatever it says. The attempt is metered and the miss is explained, and
+    // that is all: no claim is taken, the account is not read, and nothing is rotated.
+    it.each([
+      ['written by hand, with every field well-formed and no seal', (_key: string, hash: Record<string, string>) => hash],
+      [
+        'sealed with another key',
+        (key: string, hash: Record<string, string>) => createSessionSigner(OTHER_MAC_KEY).seal(key, hash)
+      ],
+      [
+        'changed after it was sealed: another admin',
+        (key: string, hash: Record<string, string>) => ({ ...TEST_SIGNER.seal(key, hash), adminId: '8' })
+      ],
+      [
+        'copied from the refresh key of another login',
+        (_key: string, hash: Record<string, string>) => TEST_SIGNER.seal(keys.session('refresh:victim'), hash)
+      ]
+    ])('refuses a hash that is %s as a missing session', async (_name, make) => {
+      const { fake, env } = setup()
+      const readClaims = vi.fn(readFresh)
+      const key = keys.session('refresh:forged')
+
+      fake.seedHash(key, make(key, complete(fake)))
+
+      const error = await resolveRefreshSession(fake, keys, { refreshToken: 'refresh:forged', readClaims }, env).catch(
+        (e: unknown) => e
+      )
+
+      expect(error).toBeInstanceOf(RefreshRefusedError)
+      expect(error).toMatchObject({ reason: 'missing', familyId: undefined })
+      expect(readClaims).not.toHaveBeenCalled()
+      expect(fake.value(keys.refreshClaim('refresh:forged'))).toBeUndefined()
+    })
+
     it('is accepted when every field is well-formed', async () => {
       const { fake, env } = setup()
 
-      fake.seedHash(keys.session('refresh:ok'), complete(fake))
+      seedSealed(fake, keys.session('refresh:ok'), complete(fake))
 
       await expect(
         resolveRefreshSession(fake, keys, { refreshToken: 'refresh:ok', readClaims: readFresh }, env)
@@ -547,7 +591,7 @@ describe('resolveRefreshSession', () => {
 
   describe('the absolute cap', () => {
     function seedCapped(fake: FakeRedis, age: number): void {
-      fake.seedHash(keys.session('refresh:aged'), {
+      seedSealed(fake, keys.session('refresh:aged'), {
         adminId: '7',
         familyId: 'fam',
         originalLogin: String(fake.now - age),
@@ -606,7 +650,7 @@ describe('resolveRefreshSession', () => {
     const fake = new FakeRedis()
 
     fake.now = Date.now()
-    fake.seedHash(keys.session('refresh:ok'), {
+    seedSealed(fake, keys.session('refresh:ok'), {
       adminId: '7',
       familyId: 'fam',
       originalLogin: String(Date.now()),
@@ -649,11 +693,17 @@ describe('rotateSession', () => {
     expect(fake.calls).toEqual([
       ['incr', meter],
       ['expire', meter, 3600],
-      ['hSet', newAccess, freshAccessHash],
+      ['hSet', newAccess, sealedAs(newAccess, freshAccessHash)],
       [
         'hSet',
         newRefresh,
-        { adminId: '7', familyId: uuid(1), originalLogin: String(fake.now), sessionCapDays: '1', accessKey: newAccess }
+        sealedAs(newRefresh, {
+          adminId: '7',
+          familyId: uuid(1),
+          originalLogin: String(fake.now),
+          sessionCapDays: '1',
+          accessKey: newAccess
+        })
       ],
       ['expire', newAccess, 3600],
       ['expire', newRefresh, 86_400],
@@ -683,7 +733,7 @@ describe('rotateSession', () => {
     const remaining = 30 * 86_400 - 3600
     const index = keys.sessionIndex('7')
 
-    expect(fake.hash(newRefresh)).toMatchObject({
+    expect(unsealed(fake, newRefresh)).toMatchObject({
       familyId: uuid(1),
       originalLogin: session.originalLogin,
       sessionCapDays: '30'
@@ -701,7 +751,7 @@ describe('rotateSession', () => {
 
     const tokens = await rotateSession(fake, keys, { session: { ...session, claims: { email: 'changed@example.com' } } }, env)
 
-    expect(fake.hash(keys.session(`access:${tokens.accessToken}`))).toEqual({
+    expect(unsealed(fake, keys.session(`access:${tokens.accessToken}`))).toEqual({
       email: 'changed@example.com',
       adminId: '7',
       familyId: uuid(1)
@@ -719,7 +769,11 @@ describe('rotateSession', () => {
       env
     )
 
-    expect(fake.hash(keys.session(`access:${tokens.accessToken}`))).toEqual({ email: 'a@x.it', adminId: '7', familyId: uuid(1) })
+    expect(unsealed(fake, keys.session(`access:${tokens.accessToken}`))).toEqual({
+      email: 'a@x.it',
+      adminId: '7',
+      familyId: uuid(1)
+    })
   })
 
   it('deletes the access key once when the presented token names it', async () => {

@@ -84,6 +84,12 @@ wrapped Keygrip record; a new key without one is a bug. Plaintext tokens, digest
 messages). `Math.random` is banned: the clock, the uuids and the lifetime are injected (`SessionEnv`), as is the randomness of the one-shot
 tokens and of Keygrip.
 
+⚠️ **A session hash is sealed, and `readSessionHash` is the only door it is read through** (S-01, ADR-050). `createKeyspace(prefix, macKey)` takes the key
+and carries the signer; `writePair` seals both hashes with `keys.signer.seal(key, fields)`, and a read is `keys.signer.open(key, hash)`, which answers `{}` for
+a hash that is unsealed, changed or under another key. A new function that reads a session with `hGetAll` by hand skips the check: do not write one (the
+revoke helpers that use `hGet` on a refresh hash only decide what to *delete*, which a Redis writer could do anyway). A claim cannot be named `mac`. The
+test helpers `seedSealed` and `unsealed` (`test/support/macKey.mts`) seed and read a session as a service does; `seedHash` writes the hash of a forger.
+
 ⚠️ **The session tests have two layers, and both are gates.** `test/session*.test.mts` run over `test/support/fakeRedis.mts` (a logging in-memory
 store: they assert the exact command sequence, which is the security content: the order of the tombstone, the deletions and the index
 write) and `test/integration/` runs the same helpers against a real 3-master cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:` (the

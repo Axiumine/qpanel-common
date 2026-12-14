@@ -82,6 +82,8 @@ function mintPair(keys: Keyspace, uuid: () => string): Pair {
  *   it is an opaque random uuid, not a credential.
  * - **The refresh hash is the lineage and `accessKey`**: everything else is re-read from the database on the next refresh,
  *   so a stale email cannot survive in it.
+ * - **Both hashes are sealed** (`keys.signer`, S-01): a hash a Redis writer made is no session, and `readSessionHash` is the one
+ *   door a session is read through.
  * - **Every TTL is derived from the cap**: the refresh key, the lineage set and the index field live exactly as long as the
  *   session, and an access token never outlives it either (`min(access lifetime, what is left)`), so "1 day" and "30 days"
  *   are hard limits and no key is left behind by an idle session.
@@ -99,8 +101,8 @@ async function writePair(
   const refreshData: RefreshSessionData = { adminId, ...lineage, accessKey: pair.keyAccess }
 
   await Promise.all([
-    store.hSet(pair.keyAccess, { ...claims, adminId, familyId: lineage.familyId }),
-    store.hSet(pair.keyRefresh, { ...refreshData })
+    store.hSet(pair.keyAccess, keys.signer.seal(pair.keyAccess, { ...claims, adminId, familyId: lineage.familyId })),
+    store.hSet(pair.keyRefresh, keys.signer.seal(pair.keyRefresh, { ...refreshData }))
   ])
   await Promise.all([
     store.expire(pair.keyAccess, Math.min(env.accessTtlSeconds(), remaining)),

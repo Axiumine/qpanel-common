@@ -136,6 +136,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'writeKeygrip'
   ],
   './session/keyspace': ['assertRedisPrefix', 'createKeyspace'],
+  './session/sessionMac': ['SESSION_MAC_FIELD', 'SESSION_MAC_KEY_BYTES', 'createSessionSigner', 'deriveSessionMacKey'],
   './session/lifecycle': [
     'ACCESS_TOKEN_PREFIX',
     'REFRESH_TOKEN_PREFIX',

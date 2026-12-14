@@ -6,6 +6,7 @@ import { DummyDriver, PostgresAdapter, PostgresIntrospector, PostgresQueryCompil
 import { describe, expect, it } from 'vitest'
 
 import { fakeEnv, FakeRedis } from '../support/fakeRedis.mts'
+import { TEST_MAC_KEY } from '../support/macKey.mts'
 
 // Repo root, resolved relative to this test file (not process.cwd()).
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -214,7 +215,7 @@ describe('dist smoke: session', () => {
     const { RefreshRefusedError } = await loadErrors()
     const fake = new FakeRedis()
     const env = fakeEnv(fake)
-    const keys = createKeyspace('qpanel_dev:test:smoke:')
+    const keys = createKeyspace('qpanel_dev:test:smoke:', TEST_MAC_KEY)
     const readClaims = () => Promise.resolve({ email: 'admin@example.com' })
 
     const login = await createSession(

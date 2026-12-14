@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { SessionInputError } from '../src/session/errors.mts'
 import { assertRedisPrefix, createKeyspace } from '../src/session/keyspace.mts'
+import { OTHER_MAC_KEY, TEST_MAC_KEY } from './support/macKey.mts'
 
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 
@@ -57,11 +58,26 @@ describe('assertRedisPrefix', () => {
   })
 })
 
+describe('createKeyspace and the session MAC key', () => {
+  it.each([0, 16, 31, 33])('refuses a MAC key of %i bytes, so a keyspace never writes a session nobody can check', (length) => {
+    expect(() => createKeyspace('qpanel_dev:', Buffer.alloc(length, 1))).toThrow(SessionInputError)
+    expect(() => createKeyspace('qpanel_dev:', Buffer.alloc(length, 1))).toThrow('The session MAC key must be 32 bytes')
+  })
+
+  it('carries a signer that seals with that key and with no other', () => {
+    const key = 'qpanel_dev:abc'
+    const sealed = createKeyspace('qpanel_dev:', TEST_MAC_KEY).signer.seal(key, { adminId: '1' })
+
+    expect(createKeyspace('qpanel_staging:', TEST_MAC_KEY).signer.open(key, sealed)).toEqual({ adminId: '1' })
+    expect(createKeyspace('qpanel_dev:', OTHER_MAC_KEY).signer.open(key, sealed)).toEqual({})
+  })
+})
+
 describe('createKeyspace', () => {
-  const keys = createKeyspace('qpanel_dev:')
+  const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
 
   it('refuses a malformed prefix', () => {
-    expect(() => createKeyspace('qpanel_dev')).toThrow(SessionInputError)
+    expect(() => createKeyspace('qpanel_dev', TEST_MAC_KEY)).toThrow(SessionInputError)
   })
 
   it('exposes the prefix it was built from', () => {
@@ -115,7 +131,7 @@ describe('createKeyspace', () => {
   })
 
   it('puts every key under the prefix it was built from', () => {
-    const test = createKeyspace('qpanel_dev:test:r1:')
+    const test = createKeyspace('qpanel_dev:test:r1:', TEST_MAC_KEY)
 
     expect(test.session('access:t').startsWith('qpanel_dev:test:r1:')).toBe(true)
     expect(test.keygrip()).toBe('qpanel_dev:test:r1:keygrip')

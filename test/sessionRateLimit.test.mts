@@ -13,8 +13,9 @@ import {
   recordRateLimitHit
 } from '../src/session/rateLimit.mts'
 import { FakeRedis } from './support/fakeRedis.mts'
+import { TEST_MAC_KEY } from './support/macKey.mts'
 
-const keys = createKeyspace('qpanel_dev:')
+const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
 const policy: RateLimitPolicy = { bucket: 'b', limit: 3, windowSeconds: 60 }
 
 describe('RATE_LIMITS', () => {
