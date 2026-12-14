@@ -8,6 +8,16 @@ export interface RateLimitStore {
   expire(key: string, seconds: number): Promise<unknown>
 }
 
+/** What the read-only check issues: one `GET` on the counter's key. */
+export interface RateLimitReader {
+  get(key: string): Promise<string | null | undefined>
+}
+
+/** What clearing a counter issues: one `DEL` on its key. */
+export interface RateLimitClearer {
+  del(key: string): Promise<unknown>
+}
+
 /**
  * One fixed-window counter: `limit` hits per `windowSeconds`, counted per identity under `bucket`.
  *
@@ -23,11 +33,18 @@ export interface RateLimitPolicy {
 /**
  * The limits of the qPanel services. The numbers are tunables, decided here once so that a service never invents its own.
  *
- * - `loginIp`: failed and successful logins per client address. The address is the caller's to resolve (behind nginx, the
- *   forwarded address of a trusted proxy): never pass a socket address that is nginx's own.
- * - `loginEmail`: logins per address, already lower-cased and trimmed. ⚠️ Set high on purpose: anyone who knows the
- *   admin's email can spend it, so a low ceiling would let a stranger lock the only admin out. bcrypt at 14 rounds is what
- *   makes 50 guesses an hour hopeless.
+ * - `loginIp`: every login attempt, failed or not, per client network (`networkIdentity`: an IPv4 address, or the 64-bit prefix of an IPv6
+ *   one), counted before the password is looked at: it is what caps the bcrypt work one host can ask for. The address is the
+ *   caller's to resolve (behind nginx, the forwarded address of a trusted proxy): never pass a socket address that is nginx's own.
+ * - `loginFailure`: **failed** logins per email and client network together (`pairIdentity`). ⚠️ Keyed on the pair on purpose:
+ *   a counter of the email alone would let anyone who knows the admin's address spend it, and lock the only admin out from
+ *   every host. Here a host can only lock out its own network. Read before the password is looked at (`assertBelowRateLimit`),
+ *   counted after it failed (`recordRateLimitHit`).
+ * - `loginGlobal`: **failed** logins per email, from every network together. A slow ceiling that a typing admin never reaches, so
+ *   it is not a lever: guessing from many networks at once is capped at 300 an hour in all, which bcrypt at 14 rounds makes
+ *   hopeless. Keyed on the email, so that spraying made-up addresses never spends the admin's allowance.
+ * - `loginEmail`: **deprecated, removed in the next release.** Every attempt per email, for every caller together: one host that
+ *   knew the admin's email could keep the login refused for everyone. Replaced by `loginFailure` and `loginGlobal`.
  * - `refreshToken`: rotation attempts per presented token, before the session is read. The only limiter that meters a
  *   token that resolves to nothing (garbage, expired, tombstoned). A minute, not an hour: it is the one structure an
  *   attacker creates at will, one key per distinct token.
@@ -46,6 +63,8 @@ export interface RateLimitPolicy {
 export const RATE_LIMITS = {
   loginIp: { bucket: 'login:ip', limit: 20, windowSeconds: 900 },
   loginEmail: { bucket: 'login:email', limit: 50, windowSeconds: 3600 },
+  loginFailure: { bucket: 'login:failure', limit: 10, windowSeconds: 3600 },
+  loginGlobal: { bucket: 'login:global', limit: 300, windowSeconds: 3600 },
   refreshToken: { bucket: 'refresh:token', limit: 20, windowSeconds: 60 },
   refreshFamily: { bucket: 'refresh:family', limit: 20, windowSeconds: 3600 },
   revealSecret: { bucket: 'reveal', limit: 30, windowSeconds: 60 },
@@ -77,10 +96,109 @@ export async function assertUnderRateLimit(
   policy: RateLimitPolicy,
   identity: string
 ): Promise<void> {
+  if ((await countHit(store, keys, policy, identity)) > policy.limit) throw new RateLimitError()
+}
+
+/** One `INCR` and, when the window is not armed, its `EXPIRE`: the counting half of `assertUnderRateLimit`. Answers the new count. */
+async function countHit(store: RateLimitStore, keys: Keyspace, policy: RateLimitPolicy, identity: string): Promise<number> {
   const key = keys.rateLimit(policy.bucket, identity)
   const count = await store.incr(key)
 
   if (count === 1 || (await store.ttl(key)) < 0) await store.expire(key, policy.windowSeconds)
 
-  if (count > policy.limit) throw new RateLimitError()
+  return count
+}
+
+/**
+ * Counts one hit and refuses nothing: the second half of a limit that counts **failures**. A service reads the counter first
+ * (`assertBelowRateLimit`), does its work, and records a hit only when the work failed. The window is armed as in
+ * `assertUnderRateLimit`, so the same two things hold: a window never moves once armed, and a lost `EXPIRE` is repaired.
+ */
+export async function recordRateLimitHit(
+  store: RateLimitStore,
+  keys: Keyspace,
+  policy: RateLimitPolicy,
+  identity: string
+): Promise<void> {
+  await countHit(store, keys, policy, identity)
+}
+
+/**
+ * Throws `RateLimitError` when the counter of `identity` has already reached the policy's ceiling, and counts nothing: one
+ * `GET`. With `recordRateLimitHit`, a policy of `limit` allows `limit` recorded hits a window and refuses from then on.
+ *
+ * ⚠️ **Read, work, record is not atomic**: requests that arrive together all read the same count. That is the price of
+ * counting only what failed; the work a burst can cause is capped by a limit that counts every attempt (`loginIp`).
+ */
+export async function assertBelowRateLimit(
+  store: RateLimitReader,
+  keys: Keyspace,
+  policy: RateLimitPolicy,
+  identity: string
+): Promise<void> {
+  const recorded = Number(await store.get(keys.rateLimit(policy.bucket, identity)))
+
+  if (recorded >= policy.limit) throw new RateLimitError()
+}
+
+/** Forgets what was counted for `identity`: one `DEL`. A successful login clears the failures of its own email and network. */
+export async function clearRateLimit(
+  store: RateLimitClearer,
+  keys: Keyspace,
+  policy: RateLimitPolicy,
+  identity: string
+): Promise<void> {
+  await store.del(keys.rateLimit(policy.bucket, identity))
+}
+
+/**
+ * One identity out of two values that must both match: `JSON.stringify` of the pair, which no two pairs share (the identity is
+ * hashed into the key, never stored or shown). `loginFailure` counts per `pairIdentity(email, networkIdentity(address))`.
+ */
+export function pairIdentity(first: string, second: string): string {
+  return JSON.stringify([first, second])
+}
+
+/**
+ * The eight 16-bit groups of an IPv6 address, or `null` when `address` is not one. The URL parser does the reading (it accepts
+ * every spelling: `::`, leading zeros, a dotted IPv4 tail) and writes it back with at most one `::` and no dotted tail, which
+ * is what makes the split below enough. A zone id (`%eth0`) is dropped first.
+ */
+function ipv6Hextets(address: string): number[] | null {
+  const host = URL.parse(`http://[${address.replace(/%.*/, '')}]`)?.hostname
+
+  if (host === undefined) return null
+
+  const text = host.slice(1, -1)
+  const gap = text.indexOf('::')
+  const groups = (part: string): string[] => part.split(':').filter((group) => group !== '')
+  const front = groups(gap === -1 ? text : text.slice(0, gap))
+  const back = gap === -1 ? [] : groups(text.slice(gap + 2))
+  const zeros = gap === -1 ? [] : Array.from({ length: 8 - front.length - back.length }, () => '0')
+
+  return [...front, ...zeros, ...back].map((group) => parseInt(group, 16))
+}
+
+/**
+ * What a limit counts a client by. An IPv4 address stands for itself. An IPv6 address stands for its first 64 bits, written
+ * `2001:db8:0:1::/64`: a host or a household is handed a whole /64, so an identity per full address would give it as many
+ * counters as it likes, and no limit would hold. An IPv4-mapped IPv6 address is the IPv4 address it wraps (a dual-stack socket
+ * reports an IPv4 client that way), and anything else (`unknown`, a name) comes back as it was given.
+ */
+export function networkIdentity(address: string): string {
+  const hextets = ipv6Hextets(address)
+
+  if (hextets === null) return address
+
+  if (hextets.slice(0, 6).join() === '0,0,0,0,0,65535') {
+    return hextets
+      .slice(6)
+      .flatMap((hextet) => [hextet >> 8, hextet & 0xff])
+      .join('.')
+  }
+
+  return `${hextets
+    .slice(0, 4)
+    .map((hextet) => hextet.toString(16))
+    .join(':')}::/64`
 }

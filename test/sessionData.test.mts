@@ -58,6 +58,29 @@ describe('readAccessSession', () => {
   })
 })
 
+describe('readAccessSession, for a token that is not an access token', () => {
+  // A refresh hash holds an `adminId` too: read under the access rules, a refresh token sent as a bearer would be a session.
+  it.each(['refresh:t', 'REFRESH:t', 'Access:t', 'xaccess:t', ' access:t', '', 'access', 'bearer access:t'])(
+    'answers undefined for %j and reads nothing for it',
+    async (token) => {
+      const fake = new FakeRedis()
+
+      fake.seedHash(keys.session(token), { adminId: '1', familyId: 'fam', accessKey: 'k' })
+
+      expect(await readAccessSession(fake, keys, token)).toBeUndefined()
+      expect(fake.calls).toEqual([])
+    }
+  )
+
+  it('still reads the token that starts with the access prefix, and only the prefix decides', async () => {
+    const fake = new FakeRedis()
+
+    fake.seedHash(keys.session('access:'), { adminId: '2' })
+
+    expect(await readAccessSession(fake, keys, 'access:')).toEqual({ adminId: '2' })
+  })
+})
+
 describe('retireAccessSession', () => {
   it('deletes the access key a refresh hash names, and only that', async () => {
     const fake = new FakeRedis()

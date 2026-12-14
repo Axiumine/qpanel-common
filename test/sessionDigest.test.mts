@@ -42,4 +42,14 @@ describe('constantTimeEquals', () => {
     expect(constantTimeEquals('same', 'same-and-more')).toBe(false)
     expect(constantTimeEquals('', 'x')).toBe(false)
   })
+
+  // UTF-8 writes every lone surrogate as U+FFFD, so a comparison that digests UTF-8 calls these equal: found by a property test.
+  it('tells a lone surrogate from the replacement character and from another lone surrogate', () => {
+    expect(constantTimeEquals('\ud800', '\ufffd')).toBe(false)
+    expect(constantTimeEquals('\ud800', '\udfff')).toBe(false)
+    expect(constantTimeEquals('a\ud800', 'a\ud801')).toBe(false)
+    expect(constantTimeEquals('\ud800', '\ud800')).toBe(true)
+    expect(constantTimeEquals('😀', '😀')).toBe(true)
+    expect(constantTimeEquals('😀', '\ud83d')).toBe(false)
+  })
 })

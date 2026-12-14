@@ -43,6 +43,12 @@ describe('RefreshRefusedError', () => {
     expect(error.reason).toBe('replayed')
     expect(error.familyId).toBe('fam-1')
     expect(error.adminId).toBe('admin-1')
+    expect(error.revoked).toBe(false)
+  })
+
+  it('says whether the walk of the lineage removed a session', () => {
+    expect(new RefreshRefusedError('replayed', 'fam-1', 'admin-1', true).revoked).toBe(true)
+    expect(new RefreshRefusedError('replayed', 'fam-1', 'admin-1', false).revoked).toBe(false)
   })
 
   it('has no ids when nothing was revoked', () => {

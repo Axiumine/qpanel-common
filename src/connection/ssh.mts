@@ -173,6 +173,23 @@ function alias({ name, username }: SshHostDescription): string {
     .replace(/^-/, '')
 }
 
+// One alias per host of the route, each different: two servers called "Web 1" and "web-1" give the same word, and `ssh` uses the
+// first block of a name it finds, so the second server's block (and any `ProxyJump` that names it) would silently reach the first.
+// The second gets `-2`, the third `-3`; a number that is itself taken by another host is skipped.
+function aliases(route: readonly SshHostDescription[]): string[] {
+  const taken = new Set<string>()
+
+  return route.map((hop) => {
+    const base = alias(hop)
+    let unique = base
+
+    for (let number = 2; taken.has(unique); number += 1) unique = `${base}-${number}`
+    taken.add(unique)
+
+    return unique
+  })
+}
+
 // `ssh` reads `\\` in a config argument as one backslash, so a literal one (`DOMAIN\name`) is doubled.
 function configText(text: string): string {
   return text.replaceAll('\\', '\\\\')
@@ -180,20 +197,21 @@ function configText(text: string): string {
 
 function configBlock(
   hop: SshHostDescription,
-  through: SshHostDescription | undefined,
+  name: string,
+  through: string | undefined,
   steps: readonly SshAuthMethod[] | undefined
 ): string[] {
   const identities = hop.keyLocations.map((location) => `  IdentityFile "${configText(keyPath(location))}"`)
 
   return [
-    `Host ${alias(hop)}`,
+    `Host ${name}`,
     `  HostName ${bareHost(hop.host)}`,
     `  User ${configText(hop.username)}`,
     `  Port ${hop.port}`,
     ...identities,
     ...(identities.length === 0 ? [] : ['  IdentitiesOnly yes']),
     ...(steps === undefined ? [] : [`  PreferredAuthentications ${[...new Set(steps)].join(',')}`]),
-    ...(through === undefined ? [] : [`  ProxyJump ${alias(through)}`])
+    ...(through === undefined ? [] : [`  ProxyJump ${through}`])
   ]
 }
 
@@ -202,18 +220,23 @@ function configOutput(
   route: readonly SshHostDescription[],
   first: SshHostDescription
 ): ConnectionOutput {
+  const names = aliases(route)
   const knock =
     first.knockSequence.length === 0
       ? []
-      : [`Match originalhost ${alias(first)} exec "${knockCommand(first, first.knockSequence)} && sleep 1"`, '']
+      : [`Match originalhost ${names[0]} exec "${knockCommand(first, first.knockSequence)} && sleep 1"`, '']
   const blocks = route.flatMap((hop, index) => {
     const isTarget = index === jumps.length
     const unknocked =
       index === 0 || hop.knockSequence.length === 0
         ? []
-        : [`# Knock from ${alias(route[index - 1] as SshHostDescription)} first: ${knockCommand(hop, hop.knockSequence)}`]
+        : [`# Knock from ${names[index - 1]} first: ${knockCommand(hop, hop.knockSequence)}`]
 
-    return [...(index === 0 ? [] : ['']), ...unknocked, ...configBlock(hop, route[index - 1], isTarget ? logins[0] : undefined)]
+    return [
+      ...(index === 0 ? [] : ['']),
+      ...unknocked,
+      ...configBlock(hop, names[index] as string, names[index - 1], isTarget ? logins[0] : undefined)
+    ]
   })
 
   return {

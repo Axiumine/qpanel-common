@@ -11,11 +11,17 @@ export const EMAIL_MAX_LENGTH = 254
 /** An email address as the admin table keeps it: trimmed, lower-case, one `@`, a dot in the domain, no whitespace. */
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+/**
+ * A control character (U+0000 to U+001F, U+007F to U+009F). `\s` covers the whitespace ones; the rest, NUL first, are no part of an
+ * address, and PostgreSQL refuses NUL in a `text`: the lookup would fail with a 500 instead of the 401 of an unknown address.
+ */
+const CONTROL_CHARACTER = /\p{Cc}/u
+
 /** `null` when `raw` is not an email address. The same normal form is the rate-limit identity and the database lookup. */
 export function normalizeEmail(raw: string): string | null {
   const email = raw.trim().toLowerCase()
 
-  return email.length <= EMAIL_MAX_LENGTH && EMAIL_SHAPE.test(email) ? email : null
+  return email.length <= EMAIL_MAX_LENGTH && EMAIL_SHAPE.test(email) && !CONTROL_CHARACTER.test(email) ? email : null
 }
 
 /**
@@ -37,6 +43,12 @@ const CLASSES = [/\p{Ll}/u, /\p{Lu}/u, /\p{Nd}/u, /[^\p{L}\p{Nd}]/u]
 const UTF8 = new TextEncoder()
 
 /**
+ * Lower case that gives the same answer for the same letters wherever they stand. `toLowerCase` writes the Greek capital sigma as
+ * `ς` at the end of a word and as `σ` anywhere else, so `ΝΙΚΟΣ` before an `@` and `ΝΙΚΟΣ` before more letters would not match.
+ */
+const fold = (text: string): string => text.toLowerCase().replaceAll('ς', 'σ')
+
+/**
  * The first rule `password` breaks, as a sentence for the person choosing it, or `null` when it passes. `email` is the
  * normalized address (`normalizeEmail`).
  */
@@ -51,7 +63,7 @@ export function checkPassword(password: string, email: string): string | null {
     return 'The password must mix at least three of: lower-case letters, upper-case letters, digits and symbols.'
   }
   const name = email.slice(0, email.indexOf('@'))
-  if (name.length >= EMAIL_NAME_MIN_LENGTH && password.toLowerCase().includes(name)) {
+  if (name.length >= EMAIL_NAME_MIN_LENGTH && fold(password).includes(fold(name))) {
     return 'The password must not contain the name part of your email address.'
   }
 

@@ -1,5 +1,10 @@
 import { execFileSync } from 'node:child_process'
 
+import { mongodbOutputs } from '../../src/connection/mongodb.mts'
+import { mysqlOutputs } from '../../src/connection/mysql.mts'
+import { postgresOutputs } from '../../src/connection/postgres.mts'
+import { redisOutputs } from '../../src/connection/redis.mts'
+import { resolveConnection, type ResolvedConnection } from '../../src/connection/resolve.mts'
 import {
   type ConnectionInput,
   type ConnectionOutput,
@@ -11,10 +16,26 @@ import {
 import type { DbEngine } from '../../src/db/schema.mts'
 
 /**
+ * Text with a control character in it (C0, DEL, C1: a tab and a line break are among them). `resolveConnection` refuses all of
+ * it, in every field: a generated command is pasted into a terminal, where an escape sequence acts.
+ */
+export const CONTROL_TEXTS: readonly string[] = [
+  'tab\there',
+  'new\nline',
+  'cr\rlf',
+  'ctrl\u0001\u007fchars',
+  '\u0000',
+  'esc\u001b[31mred\u001b[0m',
+  'c1\u0085next',
+  'c1\u009fend',
+  '\u001b]0;title\u0007'
+]
+
+/**
  * Text that breaks a builder that quotes badly: quotes of every kind, backslashes (also last), `$`, backticks, command and
- * variable substitutions, spaces and tabs, the characters a URI treats as syntax, a lone percent sign and an escape that
- * looks like one, non-ASCII text, an emoji, the line breaks, the closing of a comment, and the line separator JavaScript
- * counts as a line end. Not NUL, which the builders refuse.
+ * variable substitutions, spaces, the characters a URI treats as syntax, a lone percent sign and an escape that looks like
+ * one, non-ASCII text, an emoji, the closing of a comment, and the line separator JavaScript counts as a line end. No control
+ * character (`CONTROL_TEXTS`, which the builders refuse), NUL included.
  */
 export const HOSTILE_TEXTS: readonly string[] = [
   "it's",
@@ -33,9 +54,6 @@ export const HOSTILE_TEXTS: readonly string[] = [
   'a b',
   ' leading',
   'trailing ',
-  'tab\there',
-  'new\nline',
-  'cr\rlf',
   'a@b:c/d?e#f%g',
   '@',
   ':',
@@ -54,7 +72,6 @@ export const HOSTILE_TEXTS: readonly string[] = [
   '*/ // /*',
   'line\u2028separator\u2029paragraph',
   '-oProxyCommand=id',
-  'ctrl\u0001\u007fchars',
   '>x ~* +@all',
   '--password=x'
 ]
@@ -370,6 +387,29 @@ export function connectionInput(engine: DbEngine, overrides: InputOverrides = {}
     user: { username: 'app', hostPattern: null, roles: [], authDatabase: null, ...overrides.user },
     password: overrides.password === undefined ? 'xS3cret-Pw' : overrides.password
   }
+}
+
+const UNCHECKED_BUILDERS: Readonly<Record<DbEngine, (resolved: ResolvedConnection) => ConnectionOutput[]>> = {
+  mongodb: mongodbOutputs,
+  postgres: postgresOutputs,
+  mysql: mysqlOutputs,
+  redis: redisOutputs
+}
+
+/**
+ * The outputs of a connection whose texts were put into the resolved form by hand, `replaced` over what `resolveConnection` made
+ * of the input: the builder without the check in front of it. `resolveConnection` refuses a control character, so this is what
+ * a builder writes if one ever got past it. Defence in depth: every value is quoted for the place it lands, whatever the check
+ * before it let through.
+ */
+export function buildUnchecked(
+  engine: DbEngine,
+  overrides: InputOverrides,
+  replaced: Partial<ResolvedConnection>
+): ConnectionOutput[] {
+  const resolved = { ...resolveConnection(connectionInput(engine, overrides)), ...replaced }
+
+  return UNCHECKED_BUILDERS[resolved.engine](resolved)
 }
 
 /** The output with `id`, which must be there. */

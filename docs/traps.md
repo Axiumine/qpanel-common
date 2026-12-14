@@ -46,8 +46,10 @@ tampered byte, wrong length, missing key version). Never say which layer failed.
 (`node:crypto`'s `randomBytes` by default). Tests pass a scripted one; no test stubs a global. `Math.random` is banned (ESLint and
 semgrep). The order of the draws (data key, value IV, wrap IV) is part of the known-answer test.
 
-⚠️ **The master key file is read with `lstat`, then `O_NOFOLLOW`.** A symlink, a non-regular file or any group/other permission bit is
-refused. Tests make their files under `os.tmpdir()` and remove them; none uses a real key.
+⚠️ **The master key file is opened once, with `O_NOFOLLOW`, and every check is made on that descriptor (`fstat`).** A symlink (`ELOOP`), a
+non-regular file (a named pipe is not waited for: `O_NONBLOCK`), a file owned by another user or any group/other permission bit is
+refused, and the descriptor is closed whatever happens. Never check the path first and open it after: that is the swap a link or another
+file wins. Tests make their files under `os.tmpdir()` and remove them; none uses a real key.
 
 ## Database types
 

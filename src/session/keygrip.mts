@@ -97,10 +97,14 @@ export function keygripFingerprint(keys: readonly KeygripKey[]): string {
  * rather than three, because three fields can be half-written and half-read, and reading a new ciphertext against an old tag
  * is an unwrap error at boot on a service that was running a second ago.
  *
- * ⚠️ **The version is the AAD, not a field.** A blob from version 3 cannot be replayed into the record after the version
- * moved to 4: without that binding, someone who can write to Redis but cannot decrypt could roll every service back to a
- * retired key set by copying two strings. ⚠️ **`kek` is a parameter**, so which key a call used is never hidden. The
- * plaintext is the JSON of the array as given: **order is preserved and load-bearing**, index 0 signs.
+ * ⚠️ **The version is the AAD, as well as a field.** A blob is bound to the version number it was wrapped under, so a blob
+ * from version 3 does not unwrap under the number 4: someone who can write to Redis but cannot decrypt cannot pair an old
+ * `wrapped` with the new `version`. ⚠️ **That is all it does, and it is not a defence against a rollback**: the old record is
+ * a consistent pair (its own `wrapped` beside its own `version`), and copying the two back unwraps without a complaint, which
+ * puts a retired signing key set back in force. Whoever can write to Redis can do it; the protection is who can write there
+ * (the ACL of `qpanel_<env>`) and the fingerprint that shows whether the services agree, not this AAD. ⚠️ **`kek` is a parameter**, so which
+ * key a call used is never hidden. The plaintext is the JSON of the array as given: **order is preserved and load-bearing**,
+ * index 0 signs.
  */
 export function wrapKeygripKeys(
   keys: readonly KeygripKey[],

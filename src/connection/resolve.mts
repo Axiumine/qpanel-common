@@ -10,7 +10,7 @@ export interface ResolvedNode {
 
 /**
  * A `ConnectionInput` that has been checked and normalized, which is all a per-engine builder ever sees: nodes sorted by
- * position, an empty string turned into `null`, and every piece of text known to be well-formed and free of NUL.
+ * position, an empty string turned into `null`, and every piece of text known to be well-formed and free of control characters.
  * The password, when there is one, is the raw secret: each builder escapes it for the place it writes it to.
  */
 export interface ResolvedConnection {
@@ -33,9 +33,18 @@ const HOST_CHARACTERS = `${IDENTIFIER_CHARACTERS}.`
 const IPV6_CHARACTERS = '0123456789abcdefABCDEF:.'
 const MAX_PORT = 65535
 
+/**
+ * Text a builder may write: well-formed Unicode with no control character. NUL, ESC, the rest of C0, DEL and C1 are refused
+ * (`\p{Cc}`): a generated command is pasted into a terminal, where an escape sequence acts, and the SSH builder already refuses them.
+ */
+const CONTROL_CHARACTER = /\p{Cc}/u
+
 function isText(value: unknown): value is string {
-  return typeof value === 'string' && value.isWellFormed() && !value.includes('\0')
+  return typeof value === 'string' && value.isWellFormed() && !CONTROL_CHARACTER.test(value)
 }
+
+/** The params a builder reads as text (`textParam`): a string among them that is not text is refused, not ignored. */
+const TEXT_PARAMS = ['authSource', 'charset', 'collation'] as const
 
 function requiredText(value: unknown, message: string): string {
   if (!isText(value) || value === '') {
@@ -129,6 +138,14 @@ export function resolveConnection(input: ConnectionInput): ResolvedConnection {
 
   if (!isRecord(instance.params)) {
     throw new ConnectionInputError('Instance params must be an object')
+  }
+
+  for (const key of TEXT_PARAMS) {
+    const value = instance.params[key]
+
+    if (typeof value === 'string' && !isText(value)) {
+      throw new ConnectionInputError(`Instance param ${key} must be text without control characters`)
+    }
   }
 
   const srvHost = optionalText(instance.srvHost, 'Instance SRV host must be text or null')

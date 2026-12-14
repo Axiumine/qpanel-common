@@ -1,6 +1,7 @@
 import { hashSessionToken } from './digest.mjs'
 import type { Keyspace } from './keyspace.mjs'
 import { SESSION_INDEX_TTL_SECONDS, sessionCapRemainingSeconds } from './lifetime.mjs'
+import { ACCESS_TOKEN_PREFIX } from './tokenPrefixes.mjs'
 
 /**
  * The Redis commands the session keyspace is touched with, and nothing else, every one of them on a single key. A
@@ -70,12 +71,17 @@ export async function readSessionHash(
 /**
  * The access session behind `Authorization: Bearer access:<uuid>`, or `undefined` when there is none. A hash without an
  * `adminId` is none: nothing this package wrote lacks one, so a hash that does is not a session.
+ *
+ * ⚠️ **A token that is not an `access:` token is none, and nothing is read for it.** A refresh hash holds an `adminId` too:
+ * without this guard a refresh token sent as a bearer would be read as an access session.
  */
 export async function readAccessSession(
   store: Pick<SessionStore, 'hGetAll'>,
   keys: Keyspace,
   prefixedAccessToken: string
 ): Promise<AccessSession | undefined> {
+  if (!prefixedAccessToken.startsWith(ACCESS_TOKEN_PREFIX)) return undefined
+
   const hash = await readSessionHash(store, keys, prefixedAccessToken)
 
   return hash['adminId'] ? (hash as AccessSession) : undefined

@@ -117,7 +117,21 @@ const TEXT_RULES: readonly TextRule[] = [
   // A bearer header. Eight characters at least, so that "bearer token" stays readable.
   [/(bearer\s+)[\w.~+/=:-]{8,}/gi, `$1${FILTERED}`],
   // A session token, `access:<uuid>` or `refresh:<uuid>`, whole or cut short.
-  [/((?:access|refresh):)[0-9a-f]{8}[0-9a-f-]*/gi, `$1${FILTERED}`]
+  [/((?:access|refresh):)[0-9a-f]{8}[0-9a-f-]*/gi, `$1${FILTERED}`],
+  // `Authorization: Basic …`: the base64 of `user:password`. Eight characters at least, as for a bearer.
+  [/(basic\s+)[\w+/=-]{8,}/gi, `$1${FILTERED}`],
+  // A JSON Web Token, whole: three base64url parts, the first two starting `eyJ` (`{"`).
+  [/\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]*/g, FILTERED],
+  // A JSON member whose name holds a credential word, whatever its value is: `"password":"…"`, `"refresh_token": 12`.
+  [
+    /("[\w.-]*(?:token|password|passwd|secret|authorization)[\w.-]*"\s*:\s*)(?:"(?:[^"\\]|\\.)*"?|[^\s,}\]]+)/gi,
+    `$1"${FILTERED}"`
+  ],
+  // The values graphql-js quotes in its messages: `got invalid value "…"`, `…, found "…"`, `… value: "…"`, `Value "…" does not
+  // exist in "Role" enum`, `Unexpected Name "…"`. A variable that carries a password lands in one of these.
+  [/(\binvalid value |, found |\bvalue: )(?:"(?:[^"\\]|\\.)*"?|[^\s;,]+)/gi, `$1${FILTERED}`],
+  [/(\bValue )"(?:[^"\\]|\\.)*"?( does not exist)/g, `$1${FILTERED}$2`],
+  [/(\bUnexpected\b[^"\n]*)"(?:[^"\\]|\\.)*"?/g, `$1${FILTERED}`]
 ]
 
 function applyRules(text: string, rules: readonly TextRule[]): string {
@@ -187,6 +201,35 @@ function scrubValue(value: unknown, depth: number, seen: WeakSet<object>): unkno
   if (Array.isArray(value)) return value.map((item) => scrubValue(item, depth + 1, seen))
 
   return scrubObject(value as Record<string, unknown>, depth, seen)
+}
+
+/** What `withholdText` reads of an error event: only where the exceptions sit. Structural, like the rest of this module. */
+export interface ExceptionBearingEvent {
+  exception?: { values?: readonly object[] }
+}
+
+/**
+ * An error event without anything an error or a library said in words, and without the request and the user: no message of an
+ * exception, no message, extra or breadcrumb. What is left says what kind of failure it was and where: the exception's class, the
+ * stack frames, the runtime (parent ADR-028). Run it before `scrubSentryEvent` on every error event, whoever captured it. The event
+ * it is given is left as it is.
+ *
+ * ⚠️ **qPanel is a credential vault, so no error text is sent.** A message can quote whatever the service was handed, and the
+ * scrubber removes only what has a name or a shape it knows: a bare password has neither.
+ */
+export function withholdText<TEvent extends ExceptionBearingEvent>(event: TEvent): TEvent {
+  const sent = { ...event } as Record<string, unknown>
+  const values = event.exception?.values
+
+  delete sent['message']
+  delete sent['logentry']
+  delete sent['extra']
+  delete sent['breadcrumbs']
+  delete sent['request']
+  delete sent['user']
+  if (values !== undefined) sent['exception'] = { values: values.map((exception) => ({ ...exception, value: FILTERED })) }
+
+  return sent as TEvent
 }
 
 /**

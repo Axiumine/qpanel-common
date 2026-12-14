@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildConnectionOutputs } from '../src/connection/outputs.mts'
 import { MASK } from '../src/connection/types.mts'
 import {
+  buildUnchecked,
   connectionInput,
   envVariables,
   HOSTILE_TEXTS,
@@ -400,12 +401,20 @@ describe('MongoDB outputs: the create script', () => {
   })
 
   it('ends with the same fixed comment whatever the database is called, so no value reaches it', () => {
-    for (const name of ['shop', 'my db', 'a\nb', 'a"b', "it's", 'a;b', '\u2028']) {
+    for (const name of ['shop', 'my db', 'a"b', "it's", 'a;b', '\u2028']) {
       const lines = script({ database: name }).split('\n')
 
       expect(lines.at(-1)).toBe(DATABASE_NOTE)
       expect(lines.filter((line) => line.startsWith('//'))).toEqual([DATABASE_NOTE])
     }
+  })
+
+  it('ends with it for a database with a line break too, which resolveConnection refuses but the builder still survives', () => {
+    const text = outputById(buildUnchecked('mongodb', {}, { database: 'a\nb' }), 'mongodb.create').text
+    const lines = text.split('\n')
+
+    expect(lines.at(-1)).toBe(DATABASE_NOTE)
+    expect(lines.filter((line) => line.startsWith('//'))).toEqual([DATABASE_NOTE])
   })
 
   it('makes no collection and has no note for a management account, which has no database', () => {
@@ -433,7 +442,6 @@ describe('MongoDB outputs: the create script', () => {
     ['a space', 'my db'],
     ['a dot', 'a.b'],
     ['a quote', 'a"b'],
-    ['a line break', 'a\nb'],
     ['a semicolon', 'a;b'],
     ['nothing but a hyphen', '-']
   ])('selects a database with %s without letting it become code', (_label, name) => {
@@ -442,6 +450,12 @@ describe('MongoDB outputs: the create script', () => {
 
     // `use` takes the rest of the line as a name, so only a plain one gets it; any other goes through a JSON string.
     expect(first).toBe(name === '-' ? 'use -' : `db = db.getSiblingDB(${JSON.stringify(name)})`)
+  })
+
+  it('selects a database with a line break through a JSON string, if one ever reaches the builder', () => {
+    const text = outputById(buildUnchecked('mongodb', {}, { database: 'a\nb' }), 'mongodb.create').text
+
+    expect(text.split('\n')[0]).toBe('db = db.getSiblingDB("a\\nb")')
   })
 })
 

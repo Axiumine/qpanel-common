@@ -4,6 +4,7 @@ import { buildConnectionOutputs } from '../src/connection/outputs.mts'
 import { MASK } from '../src/connection/types.mts'
 import type { DbTopology } from '../src/db/schema.mts'
 import {
+  buildUnchecked,
   connectionInput,
   HOSTILE_TEXTS,
   masked,
@@ -361,9 +362,18 @@ describe('Redis outputs: the ACL script', () => {
   const acl = (overrides: Parameters<typeof connectionInput>[1]): string => outputById(build(overrides), 'redis.create').text
 
   it('splits each rule on whitespace of any kind and any length, and writes every word, in order', () => {
-    expect(acl({ database: null, user: { roles: ['+@all   -@dangerous', '\t+get\t\t~key:*  ', '-get', '+get'] } })).toBe(
-      'ACL SETUSER app on >xS3cret-Pw +@all -@dangerous +get ~key:* -get +get'
-    )
+    expect(
+      acl({ database: null, user: { roles: ['+@all   -@dangerous', '\u2003+get\u2003\u2003~key:*  ', '-get', '+get'] } })
+    ).toBe('ACL SETUSER app on >xS3cret-Pw +@all -@dangerous +get ~key:* -get +get')
+  })
+
+  it('splits on a tab and a line break too, if a rule with one ever reaches the builder', () => {
+    const text = outputById(
+      buildUnchecked('redis', { database: null }, { roles: ['+@all\t\t-@dangerous', '\t+get\t~key:*  '] }),
+      'redis.create'
+    ).text
+
+    expect(text).toBe('ACL SETUSER app on >xS3cret-Pw +@all -@dangerous +get ~key:*')
   })
 
   it('keeps every token of every selector: a repeated one closes its own selector or grants inside it', () => {
@@ -407,9 +417,10 @@ describe('Redis outputs: the ACL script', () => {
   })
 
   it('counts the entries it did not write: blank ones, and ones with a line break (an empty one never gets here)', () => {
-    expect(acl({ database: null, user: { roles: ['+get', '', '   ', 'a\nb', 'c\rd', '\t'] } })).toBe(
-      'ACL SETUSER app on >xS3cret-Pw +get\n# not written, not one non-blank line (entries: 4)'
-    )
+    expect(
+      outputById(buildUnchecked('redis', { database: null }, { roles: ['+get', '   ', 'a\nb', 'c\rd', '\t'] }), 'redis.create')
+        .text
+    ).toBe('ACL SETUSER app on >xS3cret-Pw +get\n# not written, not one non-blank line (entries: 4)')
   })
 
   it('writes on, and the password, for an account with no rule', () => {
@@ -418,13 +429,9 @@ describe('Redis outputs: the ACL script', () => {
 
   it.each([
     ['a user name with a space', { user: { username: 'a b' } }],
-    ['a user name with a tab', { user: { username: 'a\tb' } }],
-    ['a user name with a line break', { user: { username: 'a\nb' } }],
     ['a user name with a no-break space', { user: { username: 'a b' } }],
     ['a password with a space', { password: 'xa b' }],
-    ['a password with a line break', { password: 'xa\nb' }],
-    ['a key prefix with a space', { database: 'my cache' }],
-    ['a key prefix with a tab', { database: 'my\tcache' }]
+    ['a key prefix with a space', { database: 'my cache' }]
   ])('writes no ACL SETUSER, and says why in a comment, for %s', (_label, overrides) => {
     const text = acl({ user: { roles: ['+get'] }, ...overrides })
 
@@ -432,6 +439,20 @@ describe('Redis outputs: the ACL script', () => {
       '# ACL SETUSER is not written: a user name, password or key prefix with whitespace cannot be set through it'
     )
     expect(text).not.toContain('SETUSER app')
+    expect(text.split('\n')).toHaveLength(1)
+  })
+
+  it.each([
+    ['a user name with a tab', { username: 'a\tb' }],
+    ['a user name with a line break', { username: 'a\nb' }],
+    ['a password with a line break', { password: 'xa\nb' }],
+    ['a key prefix with a tab', { database: 'my\tcache' }]
+  ])('writes no ACL SETUSER for %s either, if one ever reaches the builder', (_label, replaced) => {
+    const text = outputById(buildUnchecked('redis', { user: { roles: ['+get'] } }, replaced), 'redis.create').text
+
+    expect(text).toBe(
+      '# ACL SETUSER is not written: a user name, password or key prefix with whitespace cannot be set through it'
+    )
     expect(text.split('\n')).toHaveLength(1)
   })
 

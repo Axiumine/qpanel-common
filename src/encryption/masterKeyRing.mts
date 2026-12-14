@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { constants, lstatSync, readFileSync, type Stats } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync, type Stats } from 'node:fs'
+import { userInfo } from 'node:os'
 
 /** Bytes in one master key: AES-256. */
 export const MASTER_KEY_LENGTH = 32
@@ -116,40 +117,55 @@ export function parseMasterKeyRing(text: string): MasterKeyRing {
 /**
  * Reads the master key file at `QPANEL_MASTER_KEY_PATH`.
  *
- * Refuses a path that is a symbolic link or not a regular file, and a file that grants any permission to its group
- * or to others. The check is made on the link itself (`lstat`) and the read opens with `O_NOFOLLOW`, so a link swapped
- * in between the two is refused as well. Then the content must pass `parseMasterKeyRing`.
+ * The file is opened once, with `O_NOFOLLOW` (a path that is a symbolic link is refused) and `O_NONBLOCK` (a named pipe is
+ * not waited for), and every check is made on that open descriptor with `fstat`, so the file that was checked is the file that
+ * is read: there is no second look at the path for a link or a different file to be swapped into. It must be a regular file,
+ * owned by the user that runs the process (`os.userInfo()` is the effective user), and grant no permission to its group or to
+ * others. Then the content must pass `parseMasterKeyRing`.
+ *
+ * POSIX only, like the mode bits it reads.
  */
 export function readMasterKeyRing(path: string): MasterKeyRing {
-  let stats: Stats
+  let descriptor: number
 
   try {
-    stats = lstatSync(path)
-  } catch {
-    throw new MasterKeyError('Master key file cannot be read')
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  } catch (error) {
+    // ELOOP is what `O_NOFOLLOW` answers for a symbolic link, whatever it points to.
+    throw new MasterKeyError(
+      (error as NodeJS.ErrnoException).code === 'ELOOP'
+        ? 'Master key file must not be a symbolic link'
+        : 'Master key file cannot be read'
+    )
   }
 
-  if (stats.isSymbolicLink()) {
-    throw new MasterKeyError('Master key file must not be a symbolic link')
+  try {
+    return parseMasterKeyRing(readCheckedFile(descriptor))
+  } finally {
+    closeSync(descriptor)
   }
+}
+
+function readCheckedFile(descriptor: number): string {
+  const stats: Stats = fstatSync(descriptor)
 
   if (!stats.isFile()) {
     throw new MasterKeyError('Master key file must be a regular file')
+  }
+
+  if (stats.uid !== userInfo().uid) {
+    throw new MasterKeyError('Master key file must belong to the user that runs the process')
   }
 
   if ((stats.mode & GROUP_AND_OTHER_BITS) !== 0) {
     throw new MasterKeyError('Master key file must not grant any permission to group or others (chmod 600)')
   }
 
-  let text: string
-
   try {
-    text = readFileSync(path, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NOFOLLOW })
+    return readFileSync(descriptor, { encoding: 'utf8' })
   } catch {
     throw new MasterKeyError('Master key file cannot be read')
   }
-
-  return parseMasterKeyRing(text)
 }
 
 /**

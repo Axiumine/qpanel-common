@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 
 /** SHA-256 of `value` as raw bytes. The only `createHash` call in this package: every digest goes through it. */
-function sha256(value: string): Buffer {
+function sha256(value: string | Buffer): Buffer {
   return createHash('sha256').update(value).digest()
 }
 
@@ -31,7 +31,10 @@ export function hashSessionToken(prefixedToken: string): string {
 /**
  * Compares two strings without leaking how long a common prefix they share: both are digested first, so the comparison
  * runs over two 32-byte values whatever the operands were.
+ *
+ * ⚠️ The strings are digested as UTF-16 code units, not as UTF-8: UTF-8 writes every lone surrogate as the replacement
+ * character, so `'\ud800'` and `'\ufffd'` would be equal, and so would two different lone surrogates.
  */
 export function constantTimeEquals(a: string, b: string): boolean {
-  return timingSafeEqual(sha256(a), sha256(b))
+  return timingSafeEqual(sha256(Buffer.from(a, 'utf16le')), sha256(Buffer.from(b, 'utf16le')))
 }

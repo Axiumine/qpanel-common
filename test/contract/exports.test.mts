@@ -103,7 +103,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'describeInfisicalLoad',
     'loadInfisicalSecrets'
   ],
-  './observability/sentry': ['buildSentryOptions', 'scrubSentryEvent'],
+  './observability/sentry': ['buildSentryOptions', 'scrubSentryEvent', 'withholdText'],
   './session/digest': ['constantTimeEquals', 'hashSessionToken', 'sha256Hex'],
   './session/errors': [
     'KEYGRIP_ERROR_MESSAGES',
@@ -168,7 +168,15 @@ const PUBLIC_API: Record<string, string[]> = {
     'issueSetupToken',
     'readEmailChangeToken'
   ],
-  './session/rateLimit': ['RATE_LIMITS', 'assertUnderRateLimit'],
+  './session/rateLimit': [
+    'RATE_LIMITS',
+    'assertBelowRateLimit',
+    'assertUnderRateLimit',
+    'clearRateLimit',
+    'networkIdentity',
+    'pairIdentity',
+    'recordRateLimitHit'
+  ],
   './session/revoke': [
     'REVOKE_INDEX_REREAD_ATTEMPTS',
     'logoutAccessSession',
@@ -195,7 +203,8 @@ const INTERNAL_MODULES = new Set<string>([
   './connection/output',
   './connection/postgres',
   './connection/redis',
-  './connection/resolve'
+  './connection/resolve',
+  './session/tokenPrefixes'
 ])
 
 function walkMjsFiles(directory: string): string[] {
@@ -255,6 +264,16 @@ describe('package.json exports map', () => {
 
     expect(compiled.filter((module) => !exported.has(module) && !INTERNAL_MODULES.has(module))).toEqual([])
     expect([...INTERNAL_MODULES].filter((module) => !compiled.includes(module) || exported.has(module))).toEqual([])
+  })
+
+  // A public package must not run anything when it is installed: a consumer who allows build scripts, or an npm that runs them, would
+  // run it, and a scanner counts every one. The hooks are armed by the workspace's bootstrap script, or by `yarn hooks:install`.
+  it('declares no script that runs when it is installed', () => {
+    const scripts = Object.keys(packageJson['scripts'] as Record<string, string>)
+
+    expect(scripts.filter((name) => ['preinstall', 'install', 'postinstall', 'prepublish', 'prepare'].includes(name))).toEqual(
+      []
+    )
   })
 
   it('ships dist/ and the changelog and nothing else, publicly, with the pinned registry', () => {

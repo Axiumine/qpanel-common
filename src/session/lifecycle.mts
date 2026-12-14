@@ -19,12 +19,9 @@ import {
   type SessionStore,
   unindexSession
 } from './sessionData.mjs'
+import { ACCESS_TOKEN_PREFIX, REFRESH_TOKEN_PREFIX } from './tokenPrefixes.mjs'
 
-/** The prefix an access token carries in a key and in `Authorization: Bearer access:<uuid>`. */
-export const ACCESS_TOKEN_PREFIX = 'access:'
-
-/** The prefix a refresh token carries in a key. The cookie holds the bare uuid; `verifySignedRefreshToken` returns the prefixed one. */
-export const REFRESH_TOKEN_PREFIX = 'refresh:'
+export { ACCESS_TOKEN_PREFIX, REFRESH_TOKEN_PREFIX }
 
 /**
  * The clock and the randomness of a session, injected by tests and by nothing else: production code passes none and gets
@@ -243,9 +240,9 @@ async function explainMissingSession(
 
   if (now - Number(consumedAt) <= GRACE_SECONDS * 1000) return new RefreshRaceRetryError()
 
-  await revokeSessionFamily(store, keys, familyId)
+  const revoked = (await revokeSessionFamily(store, keys, familyId)) > 0
 
-  return new RefreshRefusedError('replayed', familyId, adminId)
+  return new RefreshRefusedError('replayed', familyId, adminId, revoked)
 }
 
 /**
@@ -272,8 +269,9 @@ const isStoredInteger = (value: string | undefined): value is string => /^\d+$/.
  * 5. **The absolute cap is checked before the account is read**, and it is measured from `originalLogin`. A session past it
  *    takes its whole family down with it: a session this old is the shape a quietly stolen refresh token has.
  *
- * Throws `RateLimitError`, `RefreshRaceRetryError` or `RefreshRefusedError`. A `RefreshRefusedError` that revoked a lineage
- * carries its `familyId` and `adminId`, for the service's audit log.
+ * Throws `RateLimitError`, `RefreshRaceRetryError` or `RefreshRefusedError`. A `RefreshRefusedError` that walked a lineage
+ * carries its `familyId` and `adminId`, for the service's audit log, and `revoked`, which says whether the walk removed a
+ * session: only then is there something to audit (a replay of the same token again finds nothing left).
  */
 export async function resolveRefreshSession(
   store: SessionStore,
@@ -300,9 +298,9 @@ export async function resolveRefreshSession(
     }
 
     if (now() > sessionCapDeadline(originalLogin, sessionCapDays)) {
-      await revokeSessionFamily(store, keys, familyId)
+      const revoked = (await revokeSessionFamily(store, keys, familyId)) > 0
 
-      throw new RefreshRefusedError('capReached', familyId, adminId)
+      throw new RefreshRefusedError('capReached', familyId, adminId, revoked)
     }
 
     return {

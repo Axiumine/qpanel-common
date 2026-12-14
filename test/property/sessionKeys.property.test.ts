@@ -38,7 +38,10 @@ describe('digests, fuzzed', () => {
 
   it('constantTimeEquals agrees with ===', () => {
     // A tiny alphabet, so that equal pairs and near misses both turn up.
-    const near = fc.string({ unit: fc.constantFrom('a', 'A', 'é', 'e\u0301', ' ', '\0'), maxLength: 3 })
+    const near = fc.string({
+      unit: fc.constantFrom('a', 'A', 'é', 'e\u0301', ' ', '\0', '\ud800', '\udfff', '\ufffd', '😀'),
+      maxLength: 3
+    })
 
     fc.assert(
       fc.property(fc.oneof(near, text), fc.oneof(near, text), (a, b) => {

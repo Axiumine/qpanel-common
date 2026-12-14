@@ -36,25 +36,33 @@ export class RefreshRaceRetryError extends Error {
  * - `missing`: expired, revoked, or never existed.
  * - `replayed`: a consumed token was presented again after the grace window. The whole lineage was revoked.
  * - `capReached`: the session is older than its absolute cap. The whole lineage was revoked.
+ *
+ * "Revoked" means the walk of the lineage ran; `RefreshRefusedError.revoked` says whether it removed anything.
  * - `malformed`: a session hash without the fields every session carries.
  */
 export type RefreshRefusal = 'missing' | 'replayed' | 'capReached' | 'malformed'
 
 /**
- * A refresh token no session backs. `familyId` and `adminId` are present when the refusal revoked a lineage, so the
+ * A refresh token no session backs. `familyId` and `adminId` are present when the refusal walked a lineage, so the
  * service can write the `audit_event`; neither is a credential (the family id is a random UUID that grants nothing).
+ *
+ * `revoked` is `true` only when the walk **removed** a session. A consumed token can be replayed any number of times, and
+ * only the first replay finds anything left to remove: a service that audits each one would write a row per request into a
+ * table that is append-only, so it audits when `revoked` is `true` and answers the rest exactly the same, without a row.
  */
 export class RefreshRefusedError extends Error {
   readonly reason: RefreshRefusal
   readonly familyId: string | undefined
   readonly adminId: string | undefined
+  readonly revoked: boolean
 
-  constructor(reason: RefreshRefusal, familyId?: string, adminId?: string) {
+  constructor(reason: RefreshRefusal, familyId?: string, adminId?: string, revoked = false) {
     super('Refresh token expired or deleted')
     this.name = 'RefreshRefusedError'
     this.reason = reason
     this.familyId = familyId
     this.adminId = adminId
+    this.revoked = revoked
   }
 }
 

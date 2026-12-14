@@ -1,5 +1,19 @@
-import { chmodSync, constants, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -14,11 +28,23 @@ import {
   serializeMasterKeyRing
 } from '../src/encryption/masterKeyRing.mts'
 
-// Every real call passes through; a test can make the next `readFileSync` fail, or look at how it was called.
+// Every real call passes through; a test can make the next `readFileSync` fail, or look at how the calls were made.
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>()
+
+  return { ...actual, userInfo: vi.fn(actual.userInfo) }
+})
+
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
 
-  return { ...actual, readFileSync: vi.fn(actual.readFileSync) }
+  return {
+    ...actual,
+    readFileSync: vi.fn(actual.readFileSync),
+    openSync: vi.fn(actual.openSync),
+    closeSync: vi.fn(actual.closeSync),
+    lstatSync: vi.fn(actual.lstatSync)
+  }
 })
 
 const KEY_1 = Buffer.alloc(32, 0x11)
@@ -48,6 +74,9 @@ function expectMasterKeyError(action: () => unknown, message: string): void {
 
 afterEach(() => {
   vi.mocked(readFileSync).mockClear()
+  vi.mocked(openSync).mockClear()
+  vi.mocked(closeSync).mockClear()
+  vi.restoreAllMocks()
 })
 
 describe('parseMasterKeyRing', () => {
@@ -329,14 +358,54 @@ describe('readMasterKeyRing', () => {
     expectMasterKeyError(() => readMasterKeyRing(path), 'Master key file cannot be read')
   })
 
-  it('opens the file read-only and refuses to follow a link swapped in after the check', () => {
+  // The mode and the owner are those of the file that is read, not of whatever the path names a moment later: one `open`, and
+  // every check on its descriptor (`fstat`), with no `lstat` of the path before it.
+  it('opens the path once, read-only, never following a link, and reads from that descriptor', () => {
     const path = fileWith(VALID_JSON)
 
     readMasterKeyRing(path)
 
-    expect(readFileSync).toHaveBeenCalledTimes(1)
-    expect(readFileSync).toHaveBeenCalledWith(path, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NOFOLLOW })
+    expect(openSync).toHaveBeenCalledTimes(1)
+    expect(openSync).toHaveBeenCalledWith(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     expect(constants.O_NOFOLLOW).toBeGreaterThan(0)
+    expect(lstatSync).not.toHaveBeenCalled()
+    expect(readFileSync).toHaveBeenCalledTimes(1)
+    expect(readFileSync).toHaveBeenCalledWith(vi.mocked(openSync).mock.results[0]?.value as number, { encoding: 'utf8' })
+  })
+
+  it('closes the descriptor whether the file is good, refused for its mode, or has content that does not parse', () => {
+    const open = (): number => readdirSync('/proc/self/fd').length
+    const before = open()
+
+    readMasterKeyRing(fileWith(VALID_JSON))
+    expectMasterKeyError(
+      () => readMasterKeyRing(fileWith(VALID_JSON, 0o644)),
+      'Master key file must not grant any permission to group or others (chmod 600)'
+    )
+    expectMasterKeyError(() => readMasterKeyRing(fileWith('{')), 'Master key ring is not valid JSON')
+
+    expect(closeSync).toHaveBeenCalledTimes(3)
+    expect(open()).toBe(before)
+  })
+
+  it('refuses a named pipe without waiting for a writer to open it', () => {
+    const pipe = join(directory, `pipe-${String((counter += 1))}`)
+
+    execFileSync('mkfifo', ['-m', '600', pipe])
+
+    expectMasterKeyError(() => readMasterKeyRing(pipe), 'Master key file must be a regular file')
+    expect(readFileSync).not.toHaveBeenCalled()
+  })
+
+  it('refuses a file owned by another user, whatever its mode', () => {
+    const path = fileWith(VALID_JSON)
+
+    const me = userInfo()
+
+    vi.mocked(userInfo).mockReturnValueOnce({ ...me, uid: me.uid + 1 })
+
+    expectMasterKeyError(() => readMasterKeyRing(path), 'Master key file must belong to the user that runs the process')
+    expect(readFileSync).not.toHaveBeenCalled()
   })
 
   it('refuses malformed content, whatever the file mode', () => {

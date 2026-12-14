@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { buildSentryOptions, scrubSentryEvent } from '../src/observability/sentry.mts'
+import { buildSentryOptions, scrubSentryEvent, withholdText } from '../src/observability/sentry.mts'
 
 // Every credential below is made up for this file, and none has the shape of a vendor's key. The expected lists are written
 // out here and never imported: a test that reads the list it pins would pin nothing.
@@ -294,6 +294,76 @@ describe('scrubSentryEvent: free text', () => {
     ['spaces after bearer', 'Bearer   abcdefgh', 'Bearer   [Filtered]'],
     ['two bearers', 'Bearer abcdefgh Bearer ijklmnop', 'Bearer [Filtered] Bearer [Filtered]'],
     ['a bearer access token', `Bearer access:${UUID}`, 'Bearer [Filtered]'],
+    ['a basic header', 'Authorization: Basic dXNlcjpwYXNzd29yZA== end', 'Authorization: Basic [Filtered] end'],
+    ['a basic of eight characters', 'basic abcdefgh', 'basic [Filtered]'],
+    ['spaces after basic', 'Basic    abcdefgh', 'Basic    [Filtered]'],
+    ['every character a base64 value has', 'Basic ab+c/d=e-f_g9 end', 'Basic [Filtered] end'],
+    ['a basic of nine characters, all taken', 'basic abcdefghi', 'basic [Filtered]'],
+    ['a JSON Web Token', 'got eyJhbGciOiJIUzI1NiJ9.eyJhZG1pbiI6MX0.c2ln-_x back', 'got [Filtered] back'],
+    ['a JSON Web Token without a signature', 'eyJhbGciOiJub25lIn0.eyJhZG1pbiI6MX0.', '[Filtered]'],
+    ['a JSON Web Token with the least in each part', 'eyJabcd.efgh.', '[Filtered]'],
+    ['a JSON Web Token after a word boundary', 'token:eyJhbGciOiJIUzI1NiJ9.eyJhZG1pbiI6MX0.c2ln done', 'token:[Filtered] done'],
+    ['a JSON Web Token with every character base64url has', 'eyJa-b_cD.e-f_gH1.i-j_kL9', '[Filtered]'],
+    [
+      'a JSON password',
+      'body {"email":"a@b.test","password":"fake pw \\" more"} sent',
+      'body {"email":"a@b.test","password":"[Filtered]"} sent'
+    ],
+    ['a JSON password with spaces around the colon', '{"Password" : "fake"}', '{"Password" : "[Filtered]"}'],
+    ['a JSON passwd', '{"passwd":"fake"}', '{"passwd":"[Filtered]"}'],
+    ['a JSON token', '{"token":"fake"}', '{"token":"[Filtered]"}'],
+    ['a JSON secret', '{"secret":"fake"}', '{"secret":"[Filtered]"}'],
+    [
+      'a JSON name that holds the word between dots and hyphens',
+      '{"a.b-c.password.d-e":"fake"}',
+      '{"a.b-c.password.d-e":"[Filtered]"}'
+    ],
+    ['a JSON value that ends at a bracket', '["secret":1]', '["secret":"[Filtered]"]'],
+    ['a JSON value that ends at a space', '{"secret": 12 }', '{"secret": "[Filtered]" }'],
+    ['a JSON token that is a number', '{"refresh_token":12345,"ok":true}', '{"refresh_token":"[Filtered]","ok":true}'],
+    ['a JSON secret that is cut short', '{"client-secret":"fake pw', '{"client-secret":"[Filtered]"'],
+    ['a JSON authorization header', '{"authorization":"Basic YWJjZGVmZ2g="}', '{"authorization":"[Filtered]"}'],
+    [
+      'a variable of the wrong type, quoted by graphql-js',
+      'Variable "$password" got invalid value "hunter2"; String cannot represent a non string value: 12345',
+      'Variable "$password" got invalid value [Filtered]; String cannot represent a non string value: [Filtered]'
+    ],
+    [
+      'a literal of the wrong type',
+      'Expected value of type "Int!", found "hunter2"; Int cannot represent non-integer value: "hunter2"',
+      'Expected value of type "Int!", found [Filtered]; Int cannot represent non-integer value: [Filtered]'
+    ],
+    [
+      'a value cut short',
+      'Variable "$password" got invalid value "hunter2',
+      'Variable "$password" got invalid value [Filtered]'
+    ],
+    ['a quoted value with an escaped quote', 'got invalid value "ab\\"cd" rest', 'got invalid value [Filtered] rest'],
+    [
+      'an enum value cut short',
+      'Value "hunter2 does not exist in "Role" enum.',
+      'Value [Filtered] does not exist in "Role" enum.'
+    ],
+    [
+      'a token the parser did not expect, cut short',
+      'Syntax Error: Unexpected Name "hunter2',
+      'Syntax Error: Unexpected Name [Filtered]'
+    ],
+    [
+      'an enum value that does not exist',
+      'Value "hunter2" does not exist in "Role" enum.',
+      'Value [Filtered] does not exist in "Role" enum.'
+    ],
+    [
+      'a token the parser did not expect',
+      'Syntax Error: Unexpected Name "hunter2".',
+      'Syntax Error: Unexpected Name [Filtered].'
+    ],
+    [
+      'a string the parser did not expect',
+      'Syntax Error: Unexpected String "a \\" b" here',
+      'Syntax Error: Unexpected String [Filtered] here'
+    ],
     ['an access token', `no session for access:${UUID}.`, 'no session for access:[Filtered].'],
     ['a refresh token in a key', `qpanel_dev:refresh:${UUID}`, 'qpanel_dev:refresh:[Filtered]'],
     ['an upper case token', 'REFRESH:ABCDEF12-3456', 'REFRESH:[Filtered]'],
@@ -313,6 +383,16 @@ describe('scrubSentryEvent: free text', () => {
     ['a private method', 'Session.#rotate'],
     ['the words bearer token', 'bearer token missing'],
     ['a bearer of seven characters', 'Bearer abcdefg'],
+    ['a basic of seven characters', 'basic abcdefg'],
+    ['the word basic', 'the basic idea'],
+    ['a JSON Web Token header alone', 'eyJhbGciOiJIUzI1NiJ9'],
+    ['a JSON member that is not a credential', '{"email":"a@b.test","count":3}'],
+    ['the word password in a message', 'The password must be at least 12 characters long.'],
+    ['a quote on another line than the unexpected word', 'Unexpected thing\nthen "kept"'],
+    ['a lower-case value', 'value "kept" does not exist'],
+    ['a lower-case unexpected', 'unexpected name "kept"'],
+    ['a JWT with parts that are too short', 'eyJabc.defg.hij'],
+    ['an error that quotes no value', 'Field "email" of required type "String!" was not provided.'],
     ['an access that was denied', 'access:denied'],
     ['seven characters after access', 'access:1111aaa'],
     ['the word token', 'the token expired'],
@@ -613,5 +693,58 @@ describe('scrubSentryEvent: fail closed', () => {
     ['the keys cannot be listed', new Proxy({}, { ownKeys: fail })]
   ])('drops the event when %s', (_label, value) => {
     expect(scrubSentryEvent({ probe: value })).toBeNull()
+  })
+})
+
+describe('withholdText', () => {
+  /** An error event that says things in every place text can sit. */
+  const talkative = () => ({
+    type: undefined,
+    environment: 'staging',
+    message: 'Tr0ub4dor in a message',
+    logentry: { message: 'Tr0ub4dor in a log entry' },
+    extra: { __serialized__: { note: 'Tr0ub4dor in an object' } },
+    breadcrumbs: [{ message: 'Tr0ub4dor in a breadcrumb' }],
+    request: { url: 'https://host.test/x' },
+    user: { id: 'Tr0ub4dor' },
+    exception: {
+      values: [
+        { type: 'Error', value: 'Tr0ub4dor in the cause', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+        { type: 'TypeError', value: 'Tr0ub4dor in the error' }
+      ]
+    }
+  })
+
+  it('replaces every exception message and drops every other text, the request and the user, keeping the class and the frames', () => {
+    expect(withholdText(talkative())).toStrictEqual({
+      type: undefined,
+      environment: 'staging',
+      exception: {
+        values: [
+          { type: 'Error', value: '[Filtered]', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+          { type: 'TypeError', value: '[Filtered]' }
+        ]
+      }
+    })
+  })
+
+  it('adds no exception to an event without one, and leaves the event it was given alone', () => {
+    const event: { type: undefined; message: string; level: string; exception?: { values?: object[] } } = {
+      type: undefined,
+      message: 'text',
+      level: 'error'
+    }
+
+    expect(withholdText(event)).toStrictEqual({ type: undefined, level: 'error' })
+    expect(event.message).toBe('text')
+    expect(withholdText({ exception: {} })).toStrictEqual({ exception: {} })
+  })
+
+  it('leaves the given event as it was, exceptions included', () => {
+    const event = talkative()
+
+    withholdText(event)
+
+    expect(event).toStrictEqual(talkative())
   })
 })

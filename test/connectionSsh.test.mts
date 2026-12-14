@@ -310,6 +310,70 @@ describe('the config alias and values', () => {
     expect(text(outputs({ target: host({ name, username }) }), 'ssh.config')?.split('\n')[0]).toBe(`Host ${alias}`)
   })
 
+  // `ssh` uses the first block of a name it finds: two hosts that give one alias must not give one name.
+  describe('when two hosts of the route give the same alias', () => {
+    const configLines = (route: Partial<SshInput>): string[] => (text(outputs(route), 'ssh.config') ?? '').split('\n')
+
+    it('numbers the second, so each block and each ProxyJump names one host', () => {
+      const lines = configLines({
+        jumps: [host({ name: 'Web 1', host: 'jump.example.net' })],
+        target: host({ name: 'web-1', host: 'target.example.net' })
+      })
+
+      expect(lines.filter((line) => line.startsWith('Host '))).toEqual(['Host web-1-deploy', 'Host web-1-deploy-2'])
+      expect(lines).toContain('  HostName jump.example.net')
+      expect(lines.at(-1)).toBe('  ProxyJump web-1-deploy')
+      expect(lines[lines.indexOf('Host web-1-deploy-2') + 1]).toBe('  HostName target.example.net')
+    })
+
+    it('numbers the third as well, counting on from the second', () => {
+      const lines = configLines({
+        jumps: [host({ name: 'Web 1' }), host({ name: 'web 1' })],
+        target: host({ name: 'WEB.1'.replace('.', '-') })
+      })
+
+      expect(lines.filter((line) => line.startsWith('Host '))).toEqual([
+        'Host web-1-deploy',
+        'Host web-1-deploy-2',
+        'Host web-1-deploy-3'
+      ])
+    })
+
+    it('does not give a host the number that another host has as its own alias', () => {
+      const lines = configLines({
+        jumps: [host({ name: 'web-1' }), host({ name: 'Web 1' })],
+        target: host({ name: 'web-1', username: 'deploy-2' })
+      })
+
+      expect(lines.filter((line) => line.startsWith('Host '))).toEqual([
+        'Host web-1-deploy',
+        'Host web-1-deploy-2',
+        'Host web-1-deploy-2-2'
+      ])
+    })
+
+    it('names the knocked host and the jump it comes from by their own aliases', () => {
+      const first = host({ name: 'Gate', host: 'gate.example.net', knockSequence: [{ port: 4000, protocol: 'udp' }] })
+      const second = host({
+        name: 'gate',
+        host: 'inner.example.net',
+        knockSequence: [{ port: 5000, protocol: 'tcp' }]
+      })
+      const lines = configLines({ jumps: [first, second], target: host() })
+
+      expect(lines[0]).toBe('Match originalhost gate-deploy exec "knock gate.example.net 4000:udp && sleep 1"')
+      expect(lines).toContain('# Knock from gate-deploy first: knock inner.example.net 5000:tcp')
+      expect(lines).toContain('Host gate-deploy-2')
+      expect(lines).toContain('  ProxyJump gate-deploy-2')
+    })
+
+    it('leaves every alias alone when there is no clash', () => {
+      const lines = configLines({ jumps: [host({ name: 'Gate', host: 'gate.example.net' })] })
+
+      expect(lines.filter((line) => line.startsWith('Host '))).toEqual(['Host gate-deploy', 'Host web-1-deploy'])
+    })
+  })
+
   it('doubles each backslash of a user name and of a key path, which ssh would read as an escape', () => {
     const found = outputs({ target: host({ username: 'CORP\\ada', keyLocations: ['C:\\spare\\first'] }) })
 

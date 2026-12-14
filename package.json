@@ -17,7 +17,6 @@
   },
   "scripts": {
     "prepack": "yarn run build",
-    "postinstall": "[ ! -d .githooks ] || yarn run hooks:install",
     "hooks:install": "git rev-parse --git-dir > /dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "build": "rm -rf dist && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.test.json",

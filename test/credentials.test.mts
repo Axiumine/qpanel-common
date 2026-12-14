@@ -46,7 +46,15 @@ describe('normalizeEmail', () => {
     ['an @ after the domain', 'owner@example.com@'],
     ['an @ before the name', '@owner@example.com'],
     ['an @ inside the top-level domain', 'owner@example.c@m'],
-    ['a second address after the first', 'owner@example.com,other@example.com']
+    ['a second address after the first', 'owner@example.com,other@example.com'],
+    ['a NUL, which PostgreSQL refuses in a text', 'own\u0000er@example.com'],
+    ['a NUL in the domain', 'owner@exam\u0000ple.com'],
+    ['a NUL at the end, which trim leaves', 'owner@example.com\u0000'],
+    ['an escape character', 'own\u001ber@example.com'],
+    ['a C0 control character', 'owner@example.com\u0001'],
+    ['a delete character', 'own\u007fer@example.com'],
+    ['a C1 control character', 'own\u0085er@example.com'],
+    ['a C1 control character in the domain', 'owner@exam\u009fple.com']
   ])('refuses %s', (_label, raw) => {
     expect(normalizeEmail(raw)).toBeNull()
   })
@@ -217,6 +225,18 @@ describe('the password policy', () => {
     it('takes the whole part before the @, a plus tag included, and nothing of what follows it', () => {
       expect(checkPassword('xxfirst.last+tagxx-P1', 'first.last+tag@example.com')).toBe(HAS_NAME)
       expect(checkPassword('xxfirst.lastxx-Pass1', 'first.last+tag@example.com')).toBeNull()
+    })
+
+    // `toLowerCase` writes a Greek capital sigma as `ς` at the end of a word and `σ` elsewhere: found by the property test below.
+    it('finds a name that ends in a Greek sigma, whether or not more letters follow it', () => {
+      const greek = normalizeEmail('ΝΙΚΟΣ@example.com') as string
+
+      expect(greek).toBe('νικος@example.com')
+      expect(checkPassword('ΝΙΚΟΣabcdef12', greek)).toBe(HAS_NAME)
+      expect(checkPassword('ΝΙΚΟΣ-abcdef12', greek)).toBe(HAS_NAME)
+      expect(checkPassword('xxνικοσxx-Pass1', greek)).toBe(HAS_NAME)
+      expect(checkPassword('xxνικοςxx-Pass1', greek)).toBe(HAS_NAME)
+      expect(checkPassword('xxΝΙΚΟxx-Pass1', greek)).toBeNull()
     })
 
     it('does not look at the domain, and reports the length before the other rules', () => {

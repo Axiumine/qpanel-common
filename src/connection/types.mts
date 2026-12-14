@@ -8,7 +8,7 @@ export const MASK = '********'
 
 /**
  * The input of the builders is unusable: a host that is not a host name, a port out of range, no nodes, an empty user
- * name, an empty password, text that is not well-formed Unicode or holds a NUL.
+ * name, an empty password, text that is not well-formed Unicode or holds a control character.
  *
  * ⚠️ The message is fixed and names only the field: it never quotes the value, because the value may be a user name, a
  * host or the password itself.

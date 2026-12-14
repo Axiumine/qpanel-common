@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildConnectionOutputs } from '../src/connection/outputs.mts'
 import { primaryNode, resolveConnection, type ResolvedConnection, textParam } from '../src/connection/resolve.mts'
 import { ConnectionInputError, MASK } from '../src/connection/types.mts'
-import { connectionInput } from './support/connection.mts'
+import { connectionInput, CONTROL_TEXTS } from './support/connection.mts'
 
 function captureError(action: () => unknown): unknown {
   try {
@@ -350,7 +350,15 @@ describe('resolveConnection: what it refuses', () => {
   it.each([
     ['a NUL', 'a\0b'],
     ['a lone high surrogate', 'a\ud800b'],
-    ['a lone low surrogate', 'a\udc00b']
+    ['a lone low surrogate', 'a\udc00b'],
+    ['an escape character', 'a\u001bb'],
+    ['a tab', 'a\tb'],
+    ['a line feed', 'a\nb'],
+    ['a carriage return', 'a\rb'],
+    ['a C0 control character', 'a\u0001b'],
+    ['a delete character', 'a\u007fb'],
+    ['the first C1 control character', 'a\u0080b'],
+    ['the last C1 control character', 'a\u009fb']
   ])('text with %s, in each field that takes text', (_label, text) => {
     expectInputError(
       () => resolveConnection(connectionInput('postgres', { user: { username: text } })),
@@ -377,6 +385,42 @@ describe('resolveConnection: what it refuses', () => {
       () => resolveConnection(connectionInput('mongodb', { instance: { replicaSetName: text } })),
       'Instance replica set name must be text or null'
     )
+  })
+
+  it.each(CONTROL_TEXTS.map((text) => [JSON.stringify(text), text] as const))(
+    'the control characters of %s, in the DNS seed list and the text params, as well',
+    (_label, text) => {
+      expectInputError(
+        () => resolveConnection(connectionInput('mongodb', { instance: { srvHost: text } })),
+        'Instance SRV host must be text or null'
+      )
+      expectInputError(
+        () => resolveConnection(connectionInput('postgres', { nodes: [{ host: text, port: 5432, position: 0 }] })),
+        NODE_HOST_MESSAGE
+      )
+      for (const key of ['authSource', 'charset', 'collation']) {
+        expectInputError(
+          () => resolveConnection(connectionInput('mongodb', { instance: { params: { [key]: text } } })),
+          `Instance param ${key} must be text without control characters`
+        )
+      }
+    }
+  )
+
+  // Found by a property test: a lone surrogate in `authSource` reached `encodeURIComponent` and threw a URIError.
+  it.each(['a\ud800b', 'a\udfffb', '\ud800'])('a lone surrogate (%j) in the authSource of a MongoDB instance', (text) => {
+    expectInputError(
+      () => buildConnectionOutputs(connectionInput('mongodb', { instance: { params: { authSource: text } } })),
+      'Instance param authSource must be text without control characters'
+    )
+  })
+
+  it('params that are not text are still ignored, and so is a param with a control character that no builder reads', () => {
+    expect(
+      resolveConnection(
+        connectionInput('mongodb', { instance: { params: { authSource: 5, charset: null, other: 'a\u001bb' } } })
+      ).params
+    ).toEqual({ authSource: 5, charset: null, other: 'a\u001bb' })
   })
 
   it('never puts the value in the message', () => {

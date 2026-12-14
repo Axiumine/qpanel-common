@@ -320,10 +320,27 @@ describe('resolveRefreshSession', () => {
       )
 
       expect(error).toBeInstanceOf(RefreshRefusedError)
-      expect(error).toMatchObject({ reason: 'replayed', familyId, adminId: '7' })
+      expect(error).toMatchObject({ reason: 'replayed', familyId, adminId: '7', revoked: true })
       expect(fake.hash('member-1')).toBeUndefined()
       expect(fake.hash('member-2')).toBeUndefined()
       expect(fake.members(keys.family(familyId))).toBeUndefined()
+    })
+
+    it('is a replay that removes nothing the second time, and says so, so the caller audits once', async () => {
+      const { fake, env } = setup()
+
+      seedTombstone(fake, { familyId, adminId: '7', consumedAt: String(fake.now - 10_001) })
+
+      const replay = () =>
+        resolveRefreshSession(fake, keys, { refreshToken: token, readClaims: readFresh }, env).catch((e: unknown) => e)
+      const first = await replay()
+      fake.advance(1000)
+      const second = await replay()
+      const third = await replay()
+
+      expect(first).toMatchObject({ reason: 'replayed', familyId, adminId: '7', revoked: true })
+      expect(second).toMatchObject({ reason: 'replayed', familyId, adminId: '7', revoked: false })
+      expect(third).toMatchObject({ reason: 'replayed', revoked: false })
     })
 
     it('is a replay when the marker has no timestamp', async () => {
@@ -335,7 +352,7 @@ describe('resolveRefreshSession', () => {
         (e: unknown) => e
       )
 
-      expect(error).toMatchObject({ reason: 'replayed', familyId, adminId: undefined })
+      expect(error).toMatchObject({ reason: 'replayed', familyId, adminId: undefined, revoked: true })
       expect(fake.hash('member-1')).toBeUndefined()
     })
 
@@ -541,6 +558,19 @@ describe('resolveRefreshSession', () => {
       void fake.sAdd(keys.family('fam'), ['member-1'])
     }
 
+    it('revokes nothing, and says so, when the lineage of a session past its cap is already gone', async () => {
+      const { fake, env } = setup()
+
+      seedCapped(fake, DAY + 1)
+      await fake.del(keys.family('fam'))
+
+      const error = await resolveRefreshSession(fake, keys, { refreshToken: 'refresh:aged', readClaims: readFresh }, env).catch(
+        (e: unknown) => e
+      )
+
+      expect(error).toMatchObject({ reason: 'capReached', familyId: 'fam', adminId: '7', revoked: false })
+    })
+
     it('lets a session through at the deadline itself', async () => {
       const { fake, env } = setup()
 
@@ -564,7 +594,7 @@ describe('resolveRefreshSession', () => {
       )
 
       expect(error).toBeInstanceOf(RefreshRefusedError)
-      expect(error).toMatchObject({ reason: 'capReached', familyId: 'fam', adminId: '7' })
+      expect(error).toMatchObject({ reason: 'capReached', familyId: 'fam', adminId: '7', revoked: true })
       expect(fake.hash('member-1')).toBeUndefined()
       expect(fake.members(keys.family('fam'))).toBeUndefined()
       expect(readClaims).not.toHaveBeenCalled()
@@ -905,7 +935,7 @@ describe('a whole session, end to end', () => {
 
     const error = await resolveRefreshSession(fake, keys, { refreshToken, readClaims: readFresh }, env).catch((e: unknown) => e)
 
-    expect(error).toMatchObject({ reason: 'replayed', familyId: uuid(1), adminId: '7' })
+    expect(error).toMatchObject({ reason: 'replayed', familyId: uuid(1), adminId: '7', revoked: true })
     expect(fake.hash(keys.session(`refresh:${third.refreshToken}`))).toBeUndefined()
     expect(fake.hash(keys.session(`access:${third.accessToken}`))).toBeUndefined()
   })

@@ -18,7 +18,7 @@ import {
   splitRedisArguments,
   splitSql
 } from '../support/connection.mts'
-import { hostileText } from './arbitraries.ts'
+import { controlCharacter, hostileText } from './arbitraries.ts'
 
 /**
  * Whole outputs for any user name, password and database name: every value is read back out of each output by the program
@@ -344,6 +344,37 @@ describe('any connection input, fuzzed', () => {
 
           expect(build(second).filter((o) => !o.secret)).toEqual(outputs.filter((o) => !o.secret))
           expect(build(null).map((o) => o.id)).toEqual(outputs.map((o) => o.id))
+        }
+      )
+    )
+  })
+
+  // A generated command is pasted into a terminal, where an escape sequence acts: no field may carry a control character.
+  it('refuses a control character put anywhere in any text field, for every engine', () => {
+    const field = fc.constantFrom('username', 'password', 'database', 'role', 'hostPattern', 'authDatabase', 'replicaSetName')
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...DB_ENGINES),
+        field,
+        hostileText(0, 6),
+        controlCharacter,
+        hostileText(0, 6),
+        (engine, name, before, control, after) => {
+          const value = `${before}${control}${after}`
+          const input = connectionInput(engine, {
+            instance: { replicaSetName: name === 'replicaSetName' ? value : null },
+            user: {
+              username: name === 'username' ? value : 'app',
+              hostPattern: name === 'hostPattern' ? value : null,
+              roles: name === 'role' ? [`x${value}`] : [],
+              authDatabase: name === 'authDatabase' ? value : null
+            },
+            database: name === 'database' ? value : 'shop',
+            password: name === 'password' ? value : 'xS3cret-Pw'
+          })
+
+          expect(() => buildConnectionOutputs(input)).toThrow(ConnectionInputError)
         }
       )
     )
