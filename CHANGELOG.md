@@ -12,7 +12,7 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 Released by pushing the tag `v0.15.0`: `release.yml` builds the tarball on a GitHub-hosted VM and publishes it (ADR-027, ADR-052).
 
-0.13.0 and 0.14.0 were tagged and **never published** (the runner of the gates had no `semgrep`); their content is here, and the tags are deleted.
+0.13.0 and 0.14.0 were tagged and **never published** (the runner of the gates had no `semgrep`); their content is here. The two tags stay on GitHub (the repository rules refuse to delete a tag) and their Release runs failed at the gates: **do not rerun them**, nothing built from them may be published.
 
 ⚠️ **Breaking, for the four services and nobody else: `createKeyspace(prefix, sessions)` takes a second argument, and every session hash is signed
 (S-01, ADR-053).** Every session minted before this release is refused at the first read: the admin logs in again once. Nothing is deployed yet.
