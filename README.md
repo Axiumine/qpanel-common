@@ -33,6 +33,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
 | `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`), `withholdText` (no error text leaves the process) and `scrubSentryEvent`: error reporting with the secrets taken out |
 | `@axiumine/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY, macKey)`: every Redis key the services touch, and the signer that seals sessions; `assertRedisPrefix` |
+| `@axiumine/qpanel-common/session/passwordCheck` | `stampPasswordCheck` and `hasRecentPasswordCheck`: whether the password was typed in the last ten minutes (a `revealSecret` asks for it; Phase 21) |
 | `@axiumine/qpanel-common/session/sessionMac` | `deriveSessionMacKey(kek)` (the key sessions are sealed with, from `KEYGRIP_KEK`), `createSessionSigner`, `SESSION_MAC_FIELD` |
 | `@axiumine/qpanel-common/session/lifecycle` | `createSession` (login), `resolveRefreshSession` and `rotateSession` (refresh), the token prefixes |
 | `@axiumine/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |

@@ -1,6 +1,6 @@
 {
   "name": "@axiumine/qpanel-common",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "qPanel shared library: DB types, encryption, session helpers, connection builders",
   "homepage": "https://github.com/Axiumine/qpanel-common#readme",
   "repository": {
@@ -120,6 +120,10 @@
     "./session/sessionMac": {
       "types": "./dist/session/sessionMac.d.mts",
       "import": "./dist/session/sessionMac.mjs"
+    },
+    "./session/passwordCheck": {
+      "types": "./dist/session/passwordCheck.d.mts",
+      "import": "./dist/session/passwordCheck.mjs"
     },
     "./session/rateLimit": {
       "types": "./dist/session/rateLimit.d.mts",

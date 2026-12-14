@@ -8,6 +8,22 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-14
+
+Released by pushing the tag `v0.14.0`: `release.yml` builds the tarball on a GitHub-hosted VM and publishes it (ADR-027, ADR-052).
+
+### Added
+
+- `session/passwordCheck`: `stampPasswordCheck(store, keys, familyId, now)` and `hasRecentPasswordCheck(...)`, `PASSWORD_CHECK_SECONDS` (600). Whether
+  the password was typed within the last ten minutes, kept in one hash per login (`Keyspace.passwordCheck(familyId)`, `<prefix>pwcheck:<familyId>`,
+  field `at`) with a TTL of the window. A value that is not a plain integer, a time in the future and a lost TTL all read as "not lately".
+- `RATE_LIMITS.passwordConfirm`: 10 attempts an hour, for the mutation that asks for the password again.
+
+### Changed
+
+- Shipping no change to `dist/`: `release.yml` builds the tarball on a hosted VM (S-04), the secret-guard skip rule of the hooks is anchored
+  (S-37), `dependabot.yml` has a cooldown (S-10), and the test fixtures use the documentation address range (S-41).
+
 ## [0.13.0] - 2026-12-14
 
 Released by pushing the tag `v0.13.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).

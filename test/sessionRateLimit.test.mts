@@ -32,6 +32,7 @@ describe('RATE_LIMITS', () => {
       setupStatus: { bucket: 'setup-status', limit: 60, windowSeconds: 60 },
       emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 },
       passwordChange: { bucket: 'password-change', limit: 10, windowSeconds: 3600 },
+      passwordConfirm: { bucket: 'password-confirm', limit: 10, windowSeconds: 3600 },
       emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }
     })
   })

@@ -69,6 +69,8 @@ export interface Keyspace {
   emailChange(token: string): string
   /** `<prefix>keygrip`: the wrapped Keygrip key set. The only key that has no TTL. */
   keygrip(): string
+  /** `<prefix>pwcheck:<familyId>`: when the password was last typed in a login, field `at` (`passwordCheck.mts`). */
+  passwordCheck(familyId: string): string
 }
 
 /**
@@ -90,6 +92,7 @@ export function createKeyspace(prefix: string, macKey: Buffer): Keyspace {
     rateLimit: (bucket, identity) => `${prefix}rl:${bucket}:${sha256Hex(identity)}`,
     setupToken: () => `${prefix}setup-token`,
     emailChange: (token) => `${prefix}email-change:${sha256Hex(token)}`,
-    keygrip: () => `${prefix}keygrip`
+    keygrip: () => `${prefix}keygrip`,
+    passwordCheck: (familyId) => `${prefix}pwcheck:${segment(familyId)}`
   }
 }

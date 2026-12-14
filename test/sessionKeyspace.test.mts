@@ -130,6 +130,12 @@ describe('createKeyspace', () => {
     expect(keys.keygrip()).toBe('qpanel_dev:keygrip')
   })
 
+  it('names the record of the last typed password by login, and refuses an id that is not plain', () => {
+    expect(keys.passwordCheck('fam-1')).toBe('qpanel_dev:pwcheck:fam-1')
+    expect(() => keys.passwordCheck('a:b')).toThrow(SessionInputError)
+    expect(() => keys.passwordCheck('')).toThrow(SessionInputError)
+  })
+
   it('puts every key under the prefix it was built from', () => {
     const test = createKeyspace('qpanel_dev:test:r1:', TEST_MAC_KEY)
 
