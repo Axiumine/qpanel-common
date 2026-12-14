@@ -285,7 +285,7 @@ describe('pairIdentity', () => {
 
 describe('networkIdentity', () => {
   it.each([
-    ['an IPv4 address', '192.168.100.7', '192.168.100.7'],
+    ['an IPv4 address', '192.0.2.7', '192.0.2.7'],
     ['an IPv4 address of a LAN', '10.0.0.1', '10.0.0.1'],
     ['no address at all', 'unknown', 'unknown'],
     ['something that is not an address', 'not:an:address', 'not:an:address'],
