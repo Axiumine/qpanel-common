@@ -14,9 +14,9 @@ import {
   revokeSessionFamily
 } from '../src/session/revoke.mts'
 import { fakeEnv, FakeRedis, withOverrides } from './support/fakeRedis.mts'
-import { seedSealed, TEST_MAC_KEY } from './support/macKey.mts'
+import { seedSealed, TEST_SIGNER } from './support/sessionKeys.mts'
 
-const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 
 describe('revokeSessionFamily', () => {

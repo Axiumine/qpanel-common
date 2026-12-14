@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
 import { SessionInputError } from '../src/session/errors.mts'
-import { assertRedisPrefix, createKeyspace } from '../src/session/keyspace.mts'
-import { OTHER_MAC_KEY, TEST_MAC_KEY } from './support/macKey.mts'
+import { assertRedisPrefix, createKeyspace, type Keyspace, type SigningKeyspace } from '../src/session/keyspace.mts'
+import { OTHER_SIGNER, TEST_SIGNER, TEST_VERIFIER } from './support/sessionKeys.mts'
 
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 
@@ -58,26 +58,41 @@ describe('assertRedisPrefix', () => {
   })
 })
 
-describe('createKeyspace and the session MAC key', () => {
-  it.each([0, 16, 31, 33])('refuses a MAC key of %i bytes, so a keyspace never writes a session nobody can check', (length) => {
-    expect(() => createKeyspace('qpanel_dev:', Buffer.alloc(length, 1))).toThrow(SessionInputError)
-    expect(() => createKeyspace('qpanel_dev:', Buffer.alloc(length, 1))).toThrow('The session MAC key must be 32 bytes')
+describe('createKeyspace and the session keys', () => {
+  const key = 'qpanel_dev:abc'
+
+  it('carries what it was given: a signer that signs and opens, and a verifier that only opens', () => {
+    const writer = createKeyspace('qpanel_dev:', TEST_SIGNER)
+    const reader = createKeyspace('qpanel_dev:', TEST_VERIFIER)
+    const sealed = writer.sessions.seal(key, { adminId: '1' })
+
+    expect(reader.sessions).toBe(TEST_VERIFIER)
+    expect(writer.sessions).toBe(TEST_SIGNER)
+    expect(reader.sessions.open(key, sealed)).toEqual({ adminId: '1' })
+    expect(writer.sessions.open(key, sealed)).toEqual({ adminId: '1' })
   })
 
-  it('carries a signer that seals with that key and with no other', () => {
-    const key = 'qpanel_dev:abc'
-    const sealed = createKeyspace('qpanel_dev:', TEST_MAC_KEY).signer.seal(key, { adminId: '1' })
+  it('reads a session whatever the prefix: the key of the hash, not the prefix, is what is signed', () => {
+    const sealed = createKeyspace('qpanel_dev:', TEST_SIGNER).sessions.seal(key, { adminId: '1' })
 
-    expect(createKeyspace('qpanel_staging:', TEST_MAC_KEY).signer.open(key, sealed)).toEqual({ adminId: '1' })
-    expect(createKeyspace('qpanel_dev:', OTHER_MAC_KEY).signer.open(key, sealed)).toEqual({})
+    expect(createKeyspace('qpanel_staging:', TEST_VERIFIER).sessions.open(key, sealed)).toEqual({ adminId: '1' })
+    expect(createKeyspace('qpanel_dev:', OTHER_SIGNER).sessions.open(key, sealed)).toEqual({})
+  })
+
+  it('answers a keyspace that can write only for a signer, which the types tell apart', () => {
+    const writer: SigningKeyspace = createKeyspace('qpanel_dev:', TEST_SIGNER)
+    const reader: Keyspace = createKeyspace('qpanel_dev:', TEST_VERIFIER)
+
+    expect('seal' in writer.sessions).toBe(true)
+    expect('seal' in reader.sessions).toBe(false)
   })
 })
 
 describe('createKeyspace', () => {
-  const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+  const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 
   it('refuses a malformed prefix', () => {
-    expect(() => createKeyspace('qpanel_dev', TEST_MAC_KEY)).toThrow(SessionInputError)
+    expect(() => createKeyspace('qpanel_dev', TEST_SIGNER)).toThrow(SessionInputError)
   })
 
   it('exposes the prefix it was built from', () => {
@@ -137,7 +152,7 @@ describe('createKeyspace', () => {
   })
 
   it('puts every key under the prefix it was built from', () => {
-    const test = createKeyspace('qpanel_dev:test:r1:', TEST_MAC_KEY)
+    const test = createKeyspace('qpanel_dev:test:r1:', TEST_SIGNER)
 
     expect(test.session('access:t').startsWith('qpanel_dev:test:r1:')).toBe(true)
     expect(test.keygrip()).toBe('qpanel_dev:test:r1:keygrip')

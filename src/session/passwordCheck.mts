@@ -8,7 +8,7 @@ import type { SessionStore } from './sessionData.mjs'
  *
  * The record is one hash per login (`Keyspace.passwordCheck(familyId)`, field `at`, epoch milliseconds) with a TTL of the window, so
  * nothing outlives its use, and a rotation keeps the family and so the record. It is not sealed: a Redis writer who could stamp it
- * could not write a session to reveal anything with (ADR-050), and a stamp only ever lets a live, sealed session ask again less often.
+ * could not write a session to reveal anything with (ADR-053), and a stamp only ever lets a live, sealed session ask again less often.
  */
 
 /** The window, in seconds. The owner's default (2026-12-14); a longer window is a weaker control, a shorter one a prompt that nags. */

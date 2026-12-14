@@ -137,7 +137,13 @@ const PUBLIC_API: Record<string, string[]> = {
   ],
   './session/keyspace': ['assertRedisPrefix', 'createKeyspace'],
   './session/passwordCheck': ['PASSWORD_CHECK_SECONDS', 'hasRecentPasswordCheck', 'stampPasswordCheck'],
-  './session/sessionMac': ['SESSION_MAC_FIELD', 'SESSION_MAC_KEY_BYTES', 'createSessionSigner', 'deriveSessionMacKey'],
+  './session/sessionSignature': [
+    'SESSION_SIGNATURE_FIELD',
+    'SESSION_VERIFY_KEY_BYTES',
+    'createSessionVerifier',
+    'deriveSessionSigner',
+    'sessionVerifyKeyOf'
+  ],
   './session/lifecycle': [
     'ACCESS_TOKEN_PREFIX',
     'REFRESH_TOKEN_PREFIX',

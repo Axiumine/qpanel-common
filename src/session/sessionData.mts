@@ -60,8 +60,8 @@ export interface RefreshSessionData {
  * Reads a session hash by the one shape a session has: the digest of the prefixed token. Answers `{}` for a miss, and an
  * ordinary object either way (the client's reply has no prototype; the spread also turns a nullish reply into `{}`).
  *
- * ⚠️ **A hash that is not sealed under this key, with these fields, is a miss** (`SessionSigner.open`, S-01): one a Redis writer made,
- * one that was changed, one copied from another key, one written before the seal existed. The seal is not in the answer.
+ * ⚠️ **A hash that is not signed for this key, with these fields, is a miss** (`SessionVerifier.open`, S-01): one a Redis writer made,
+ * one that was changed, one copied from another key, one written before the signature existed. The signature is not in the answer.
  */
 export async function readSessionHash(
   store: Pick<SessionStore, 'hGetAll'>,
@@ -70,7 +70,7 @@ export async function readSessionHash(
 ): Promise<Record<string, string>> {
   const key = keys.session(prefixedToken)
 
-  return keys.signer.open(key, { ...(await store.hGetAll(key)) })
+  return keys.sessions.open(key, { ...(await store.hGetAll(key)) })
 }
 
 /**

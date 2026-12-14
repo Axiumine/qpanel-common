@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { constantTimeEquals, hashSessionToken, sha256Hex } from '../../src/session/digest.mts'
 import { SessionInputError } from '../../src/session/errors.mts'
 import { assertRedisPrefix, createKeyspace } from '../../src/session/keyspace.mts'
-import { TEST_MAC_KEY } from '../support/macKey.mts'
+import { TEST_SIGNER } from '../support/sessionKeys.mts'
 
 /** Well-formed text: a lone surrogate has no UTF-8 of its own and is not something a token can hold. */
 const text = fc.string({ unit: 'binary', maxLength: 64 }).filter((value) => value.isWellFormed())
@@ -57,7 +57,7 @@ describe('the keyspace, fuzzed', () => {
   it('a token key is the prefix, a fixed namespace and a digest: never the token, never a hash tag', () => {
     fc.assert(
       fc.property(prefix, token, text, (base, value, identity) => {
-        const keys = createKeyspace(base, TEST_MAC_KEY)
+        const keys = createKeyspace(base, TEST_SIGNER)
         const built: [string, string][] = [
           ['', keys.session(value)],
           ['used:', keys.tombstone(value)],
@@ -83,7 +83,7 @@ describe('the keyspace, fuzzed', () => {
       fc.property(token, token, (first, second) => {
         fc.pre(first !== second)
 
-        const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+        const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 
         expect(keys.session(first)).not.toBe(keys.session(second))
       })
@@ -98,7 +98,7 @@ describe('the keyspace, fuzzed', () => {
 
     fc.assert(
       fc.property(id, (value) => {
-        const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+        const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 
         for (const [namespace, build] of [
           ['family', keys.family],

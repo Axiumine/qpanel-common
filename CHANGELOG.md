@@ -8,48 +8,41 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
-## [0.14.0] - 2026-12-14
+## [0.15.0] - 2026-12-14
 
-Released by pushing the tag `v0.14.0`: `release.yml` builds the tarball on a GitHub-hosted VM and publishes it (ADR-027, ADR-052).
+Released by pushing the tag `v0.15.0`: `release.yml` builds the tarball on a GitHub-hosted VM and publishes it (ADR-027, ADR-052).
+
+0.13.0 and 0.14.0 were tagged and **never published** (the runner of the gates had no `semgrep`); their content is here, and the tags are deleted.
+
+⚠️ **Breaking, for the four services and nobody else: `createKeyspace(prefix, sessions)` takes a second argument, and every session hash is signed
+(S-01, ADR-053).** Every session minted before this release is refused at the first read: the admin logs in again once. Nothing is deployed yet.
 
 ### Added
 
-- `session/passwordCheck`: `stampPasswordCheck(store, keys, familyId, now)` and `hasRecentPasswordCheck(...)`, `PASSWORD_CHECK_SECONDS` (600). Whether
-  the password was typed within the last ten minutes, kept in one hash per login (`Keyspace.passwordCheck(familyId)`, `<prefix>pwcheck:<familyId>`,
+- `session/sessionSignature`: an Ed25519 signature on each session hash, with a key that is not in Redis. `deriveSessionSigner(kek)` (the private
+  key is the Ed25519 seed `HKDF-SHA-256(KEK, no salt, "qpanel/session-signature/v1", 32 bytes)`) seals and opens, and is for the services
+  that write a session (the public service at login, the refresh service at rotation). `createSessionVerifier(SESSION_VERIFY_KEY)` only
+  opens, and is for the services that read one (resource, logout): they hold the public key, base64 of its 32 bytes, which
+  `sessionVerifyKeyOf(kek)` prints and which is not a secret, and so cannot write a session. The message is JSON of
+  `[context, redis key, sorted [name, value] pairs]`; the signature is 128 hex digits in the field `sig`.
+- `Keyspace.sessions`, and `SigningKeyspace` for a keyspace that can also write. `createKeyspace(prefix, sessions)` answers a `SigningKeyspace` for
+  a signer and a `Keyspace` for a verifier: `createSession` and `rotateSession` take the first, so a service that cannot sign cannot be wired to
+  write.
+- `session/passwordCheck`: `stampPasswordCheck(store, keys, familyId, now)` and `hasRecentPasswordCheck(...)`, `PASSWORD_CHECK_SECONDS` (600): whether
+  the password was typed within the last ten minutes, in one hash per login (`Keyspace.passwordCheck(familyId)`, `<prefix>pwcheck:<familyId>`,
   field `at`) with a TTL of the window. A value that is not a plain integer, a time in the future and a lost TTL all read as "not lately".
 - `RATE_LIMITS.passwordConfirm`: 10 attempts an hour, for the mutation that asks for the password again.
 
 ### Changed
 
+- `readSessionHash`, and so `readAccessSession`, `resolveRefreshSession` and `logoutAccessSession`, treat a hash that is not signed for its key and its
+  fields as a miss: a hash made with `HSET` by whoever has the Redis password (it crosses the LAN, and it is in the services' environment) no longer logs
+  anybody in, and no longer lets a logout end somebody else's login. A hash copied from one key to another is refused as well, because the key is signed
+  with the fields. A Redis writer can still delete a session, a tombstone or a counter: an outage, not a forgery (ADR-016, ADR-053).
 - `createSession` (a login) stamps the password check of its new login: two more commands after the family set (`hSet` and `expire` on
   `<prefix>pwcheck:<familyId>`), inside the same rollback as the pair. A reveal in the first ten minutes of a session asks for nothing.
-
-### Changed
-
-- Shipping no change to `dist/`: `release.yml` builds the tarball on a hosted VM (S-04), the secret-guard skip rule of the hooks is anchored
-  (S-37), `dependabot.yml` has a cooldown (S-10), and the test fixtures use the documentation address range (S-41).
-
-## [0.13.0] - 2026-12-14
-
-Released by pushing the tag `v0.13.0`: `release.yml` publishes it with npm trusted publishing (ADR-027).
-
-⚠️ **Breaking, for the four services and nobody else: `createKeyspace(prefix, macKey)` takes a second argument, and every session hash is sealed (S-01,
-ADR-050).** Every session minted before this release is refused at the first read: the admin logs in again once. Nothing is deployed yet.
-
-### Added
-
-- `session/sessionMac`: `deriveSessionMacKey(kek)` (HKDF-SHA-256 of the decoded `KEYGRIP_KEK`, `info` `qpanel/session-mac/v1`, 32 bytes),
-  `createSessionSigner(macKey)` (`seal` and `open`), `SESSION_MAC_FIELD` and `SESSION_MAC_KEY_BYTES`. The seal is an HMAC-SHA-256 over JSON of
-  `[context, redis key, sorted [name, value] pairs]`, compared in constant time.
-- `Keyspace.signer`. `createKeyspace(prefix, macKey)` refuses a key that is not 32 bytes: a keyspace with no key would write sessions nobody can check.
-
-### Changed
-
-- `createSession` and `rotateSession` write the access and the refresh hash with their seal. `readSessionHash`, and so `readAccessSession`,
-  `resolveRefreshSession` and `logoutAccessSession`, treat a hash that is not sealed for its key and its fields as a miss: a hash made with `HSET` by
-  whoever has the Redis password (it crosses the LAN, and it is in the services' environment) no longer logs anybody in, and no longer lets a
-  logout end somebody else's login. A hash copied from one key to another is refused as well, because the key is sealed with the fields.
-- A Redis writer can still delete a session, a tombstone or a counter: an outage, not a forgery (ADR-016, ADR-050).
+- Shipping no change to `dist/`: `release.yml` builds the tarball on a hosted VM (S-04), the secret-guard skip rule of the hooks is anchored (S-37),
+  `dependabot.yml` has a cooldown (S-10), and the test fixtures use the documentation address range (S-41).
 
 ## [0.12.0] - 2026-12-14
 

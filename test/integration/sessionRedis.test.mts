@@ -11,7 +11,7 @@ import {
   seedKeygrip,
   unwrapKeygripKeys
 } from '../../src/session/keygrip.mts'
-import { createKeyspace, type Keyspace } from '../../src/session/keyspace.mts'
+import { createKeyspace, type SigningKeyspace } from '../../src/session/keyspace.mts'
 import { createSession, resolveRefreshSession, rotateSession } from '../../src/session/lifecycle.mts'
 import {
   checkSetupToken,
@@ -24,8 +24,8 @@ import {
 import { assertUnderRateLimit, RATE_LIMITS } from '../../src/session/rateLimit.mts'
 import { logoutAccessSession, logoutSession, revokeAllSessions, revokeOtherSessions } from '../../src/session/revoke.mts'
 import { readAccessSession } from '../../src/session/sessionData.mts'
-import { OTHER_MAC_KEY, TEST_MAC_KEY } from '../support/macKey.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
+import { OTHER_SIGNER, TEST_SIGNER } from '../support/sessionKeys.mts'
 
 /**
  * The same helpers, against a real 3-master Redis Cluster as `qpanel_dev` under `qpanel_dev:test:<run>:`. What a unit
@@ -45,11 +45,11 @@ afterAll(async () => {
 })
 
 /** A keyspace of its own, so one test never sees another's keys. */
-function freshKeys(): Keyspace {
-  return createKeyspace(run.fresh(), TEST_MAC_KEY)
+function freshKeys(): SigningKeyspace {
+  return createKeyspace(run.fresh(), TEST_SIGNER)
 }
 
-// S-01 (ADR-050) against a real cluster: the session a Redis writer makes with `HSET` is refused, and so is the real one, copied.
+// S-01 (ADR-053) against a real cluster: the session a Redis writer makes with `HSET` is refused, and so is the real one, copied.
 describe('a session written to Redis by hand', () => {
   it('is no session, however well formed, and a real one copied under another token is none either', async () => {
     const keys = freshKeys()
@@ -73,7 +73,7 @@ describe('a session written to Redis by hand', () => {
       familyId: expect.any(String) as string
     })
     expect(
-      await readAccessSession(cluster, createKeyspace(keys.prefix, OTHER_MAC_KEY), `access:${login.accessToken}`)
+      await readAccessSession(cluster, createKeyspace(keys.prefix, OTHER_SIGNER), `access:${login.accessToken}`)
     ).toBeUndefined()
   })
 })

@@ -10,10 +10,11 @@ import {
   retireAccessSession,
   unindexSession
 } from '../src/session/sessionData.mts'
+import type { SessionSigner } from '../src/session/sessionSignature.mts'
 import { FakeRedis } from './support/fakeRedis.mts'
-import { OTHER_MAC_KEY, seedSealed, TEST_MAC_KEY } from './support/macKey.mts'
+import { OTHER_SIGNER, seedSealed, TEST_SIGNER } from './support/sessionKeys.mts'
 
-const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 const sha = (value: string): string => createHash('sha256').update(value).digest('hex')
 
 describe('readSessionHash', () => {
@@ -38,12 +39,12 @@ describe('readSessionHash', () => {
   })
 })
 
-// S-01 (ADR-050): a session is a hash that this package sealed. Whoever writes Redis by hand has the password and not the KEK, so what
+// S-01 (ADR-053): a session is a hash that this package signed. Whoever writes Redis by hand has the password and not the KEK, so what
 // they write has no valid seal, and it is no session. Every case below is a hash a Redis writer can make with `HSET`.
 describe('a session hash that is not sealed, or not sealed for its key', () => {
   const FIELDS = { adminId: '1', email: 'a@x.it', familyId: 'fam' }
-  const sealedBy = (key: string, fields: Record<string, string>, macKey: Buffer = TEST_MAC_KEY): Record<string, string> =>
-    createKeyspace('qpanel_dev:', macKey).signer.seal(key, fields)
+  const sealedBy = (key: string, fields: Record<string, string>, signer: SessionSigner = TEST_SIGNER): Record<string, string> =>
+    signer.seal(key, fields)
 
   it('is read as it was written, without the seal, when it is sealed for its key', async () => {
     const fake = new FakeRedis()
@@ -59,7 +60,7 @@ describe('a session hash that is not sealed, or not sealed for its key', () => {
     ['written by hand, with no seal', (): Record<string, string> => FIELDS],
     [
       'sealed with another key (a forger who knows the algorithm and not the KEK)',
-      (key: string) => sealedBy(key, FIELDS, OTHER_MAC_KEY)
+      (key: string) => sealedBy(key, FIELDS, OTHER_SIGNER)
     ],
     ['changed after it was sealed: another admin', (key: string) => ({ ...sealedBy(key, FIELDS), adminId: '2' })],
     ['changed after it was sealed: a field added', (key: string) => ({ ...sealedBy(key, FIELDS), role: 'x' })],

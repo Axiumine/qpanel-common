@@ -1,6 +1,6 @@
 import { hashSessionToken, sha256Hex } from './digest.mjs'
 import { SessionInputError } from './errors.mjs'
-import { createSessionSigner, type SessionSigner } from './sessionMac.mjs'
+import type { SessionSigner, SessionVerifier } from './sessionSignature.mjs'
 
 /**
  * A `REDIS_KEY`: `qpanel_<env>:`, with the trailing colon (the helpers concatenate it as is), and for the integration
@@ -47,8 +47,8 @@ function segment(value: string): string {
 export interface Keyspace {
   /** The `REDIS_KEY` these keys were built from, trailing colon included. */
   readonly prefix: string
-  /** Seals the session hashes a service writes and opens the ones it reads (S-01): `sessionMac.mts`. */
-  readonly signer: SessionSigner
+  /** Opens the session hashes a service reads, and seals the ones it writes when it holds the private key (S-01): `sessionSignature.mts`. */
+  readonly sessions: SessionVerifier
   /** `<prefix><sha256 of the prefixed token>`: a hash holding one session, access or refresh. */
   session(prefixedToken: string): string
   /** `<prefix>used:<sha256>`: the marker a rotation leaves for the refresh token it consumed. */
@@ -73,16 +73,25 @@ export interface Keyspace {
   passwordCheck(familyId: string): string
 }
 
+/** A keyspace whose sessions can also be written: what a service that creates or rotates one holds (`createSession`, `rotateSession`). */
+export interface SigningKeyspace extends Keyspace {
+  readonly sessions: SessionSigner
+}
+
 /**
- * `macKey` is `deriveSessionMacKey(readKek(process.env.KEYGRIP_KEK))`. ⚠️ **It is required, not optional**: a keyspace with no key would
- * write sessions nobody can check, and the day that reached production every session would be open to a Redis writer again (S-01).
+ * `sessions` is how the service reads (`createSessionVerifier(SESSION_VERIFY_KEY)`) or reads and writes (`deriveSessionSigner(readKek(KEYGRIP_KEK))`) a
+ * session. ⚠️ **It is required, not optional**: a keyspace with no key would read sessions nobody can check, and the day that reached
+ * production every session would be open to a Redis writer again (S-01). The type of the answer says which half the service holds:
+ * only a `SigningKeyspace` creates or rotates a session.
  */
-export function createKeyspace(prefix: string, macKey: Buffer): Keyspace {
+export function createKeyspace(prefix: string, sessions: SessionSigner): SigningKeyspace
+export function createKeyspace(prefix: string, sessions: SessionVerifier): Keyspace
+export function createKeyspace(prefix: string, sessions: SessionVerifier): Keyspace {
   assertRedisPrefix(prefix)
 
   return {
     prefix,
-    signer: createSessionSigner(macKey),
+    sessions,
     session: (prefixedToken) => `${prefix}${hashSessionToken(prefixedToken)}`,
     tombstone: (prefixedRefreshToken) => `${prefix}used:${hashSessionToken(prefixedRefreshToken)}`,
     refreshClaim: (prefixedRefreshToken) => `${prefix}claim:${hashSessionToken(prefixedRefreshToken)}`,

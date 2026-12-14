@@ -27,9 +27,9 @@ import {
 } from '../src/session/keygrip.mts'
 import { createKeyspace } from '../src/session/keyspace.mts'
 import { FakeRedis } from './support/fakeRedis.mts'
-import { TEST_MAC_KEY } from './support/macKey.mts'
+import { TEST_SIGNER } from './support/sessionKeys.mts'
 
-const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 const KEK = Buffer.alloc(32, 0x42)
 const OTHER_KEK = Buffer.alloc(32, 0x43)
 const DAY = 86_400_000

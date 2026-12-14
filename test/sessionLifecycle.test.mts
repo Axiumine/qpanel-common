@@ -14,11 +14,10 @@ import {
   type SessionEnv
 } from '../src/session/lifecycle.mts'
 import { revokeAllSessions, revokeSessionFamily } from '../src/session/revoke.mts'
-import { createSessionSigner } from '../src/session/sessionMac.mts'
 import { fakeEnv, FakeRedis, withOverrides } from './support/fakeRedis.mts'
-import { OTHER_MAC_KEY, seedSealed, TEST_MAC_KEY, TEST_SIGNER, unsealed } from './support/macKey.mts'
+import { OTHER_SIGNER, seedSealed, TEST_SIGNER, unsealed } from './support/sessionKeys.mts'
 
-const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 
 /** The fields a service writes for `key`: the fields and their seal, which is a function of both. */
 const sealedAs = (key: string, fields: Record<string, string>): Record<string, string> => TEST_SIGNER.seal(key, fields)
@@ -554,10 +553,7 @@ describe('resolveRefreshSession', () => {
     // that is all: no claim is taken, the account is not read, and nothing is rotated.
     it.each([
       ['written by hand, with every field well-formed and no seal', (_key: string, hash: Record<string, string>) => hash],
-      [
-        'sealed with another key',
-        (key: string, hash: Record<string, string>) => createSessionSigner(OTHER_MAC_KEY).seal(key, hash)
-      ],
+      ['sealed with another key', (key: string, hash: Record<string, string>) => OTHER_SIGNER.seal(key, hash)],
       [
         'changed after it was sealed: another admin',
         (key: string, hash: Record<string, string>) => ({ ...TEST_SIGNER.seal(key, hash), adminId: '8' })

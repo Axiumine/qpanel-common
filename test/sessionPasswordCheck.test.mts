@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { createKeyspace } from '../src/session/keyspace.mts'
 import { hasRecentPasswordCheck, PASSWORD_CHECK_SECONDS, stampPasswordCheck } from '../src/session/passwordCheck.mts'
 import { FakeRedis } from './support/fakeRedis.mts'
-import { TEST_MAC_KEY } from './support/macKey.mts'
+import { TEST_SIGNER } from './support/sessionKeys.mts'
 
-const keys = createKeyspace('qpanel_dev:', TEST_MAC_KEY)
+const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 const NOW = 1_700_000_000_000
 const WINDOW = PASSWORD_CHECK_SECONDS * 1000
 
