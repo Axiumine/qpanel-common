@@ -2,47 +2,35 @@ import { describe, expect, it } from 'vitest'
 
 import { SessionInputError } from '../src/session/errors.mts'
 import {
+  createSessionSigner,
   createSessionVerifier,
-  deriveSessionSigner,
+  SESSION_KEY_BYTES,
   SESSION_SIGNATURE_FIELD,
-  SESSION_VERIFY_KEY_BYTES,
   sessionVerifyKeyOf
 } from '../src/session/sessionSignature.mts'
-import { OTHER_SIGNER, TEST_KEK, TEST_SIGNER, TEST_VERIFIER, TEST_VERIFY_KEY } from './support/sessionKeys.mts'
+import { OTHER_SIGNER, TEST_SIGNER, TEST_SIGNING_KEY, TEST_VERIFIER, TEST_VERIFY_KEY } from './support/sessionKeys.mts'
 
 const KEY = 'qpanel_dev:abc'
 const FIELDS = { adminId: '7', email: 'a@x.it', familyId: 'fam' }
 
-// The format is shared by four services and by every session in Redis: a change of the HKDF `info`, the salt, the context or the
-// encoding would end every session at once, and the services would disagree during a rollout. The vectors were computed with `node:crypto`
-// alone, apart from the code under test.
-describe('the keys of a KEK', () => {
-  it('derives the public key the format names: an Ed25519 seed from HKDF-SHA-256 of the KEK, no salt, info qpanel/session-signature/v1', () => {
-    expect(sessionVerifyKeyOf(Buffer.alloc(32, 7))).toBe('ABYP3MkdXT4QnlIAPBKK3kzEERGNs2eXF/ySsLd5l+8=')
-    expect(TEST_VERIFY_KEY).toBe('ABYP3MkdXT4QnlIAPBKK3kzEERGNs2eXF/ySsLd5l+8=')
+// The format is shared by four services and by every session in Redis: a change of the context, the encoding or the way a seed becomes a key
+// would end every session at once, and the services would disagree during a rollout. The vectors were computed with `node:crypto` alone,
+// apart from the code under test.
+describe('the keys', () => {
+  it('has the public key of a seed that Ed25519 gives: the seed is the private key, with nothing derived', () => {
+    expect(sessionVerifyKeyOf(Buffer.alloc(32, 7).toString('base64'))).toBe('6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=')
+    expect(TEST_VERIFY_KEY).toBe('6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=')
   })
 
-  it('answers 32 bytes of base64, the same for the same KEK, another for another, and never the KEK itself', () => {
-    const verifyKey = sessionVerifyKeyOf(TEST_KEK)
-
-    expect(Buffer.from(verifyKey, 'base64')).toHaveLength(SESSION_VERIFY_KEY_BYTES)
-    expect(Buffer.from(verifyKey, 'base64').toString('base64')).toBe(verifyKey)
-    expect(sessionVerifyKeyOf(Buffer.from(TEST_KEK))).toBe(verifyKey)
-    expect(sessionVerifyKeyOf(Buffer.alloc(32, 8))).not.toBe(verifyKey)
-    expect(Buffer.from(verifyKey, 'base64').equals(TEST_KEK)).toBe(false)
+  it('answers 32 bytes of canonical base64, the same for the same seed and another for another', () => {
+    expect(Buffer.from(TEST_VERIFY_KEY, 'base64')).toHaveLength(SESSION_KEY_BYTES)
+    expect(Buffer.from(TEST_VERIFY_KEY, 'base64').toString('base64')).toBe(TEST_VERIFY_KEY)
+    expect(sessionVerifyKeyOf(TEST_SIGNING_KEY)).toBe(TEST_VERIFY_KEY)
+    expect(sessionVerifyKeyOf(Buffer.alloc(32, 8).toString('base64'))).not.toBe(TEST_VERIFY_KEY)
+    expect(TEST_VERIFY_KEY).not.toBe(TEST_SIGNING_KEY)
   })
 
-  it.each([0, 16, 31, 33, 64])('refuses a KEK of %i bytes, with a message that names no part of it', (length) => {
-    const refusal = (): unknown => deriveSessionSigner(Buffer.alloc(length, 0x41))
-
-    expect(refusal).toThrow(SessionInputError)
-    expect(refusal).toThrow('The key encryption key must be 32 bytes')
-    expect(() => sessionVerifyKeyOf(Buffer.alloc(length, 0x41))).toThrow('The key encryption key must be 32 bytes')
-  })
-})
-
-describe('createSessionVerifier', () => {
-  it.each([
+  const NOT_A_KEY = [
     ['nothing', ''],
     ['text that is not base64', 'not base64 at all!'],
     ['base64 of 31 bytes', Buffer.alloc(31, 1).toString('base64')],
@@ -50,16 +38,26 @@ describe('createSessionVerifier', () => {
     ['base64 that is not canonical (no padding)', TEST_VERIFY_KEY.replace(/=+$/, '')],
     ['base64 with a trailing space', `${TEST_VERIFY_KEY} `],
     ['base64url', TEST_VERIFY_KEY.replaceAll('+', '-').replaceAll('/', '_')]
-  ])('refuses %s, and says only what the variable must be', (_name, text) => {
+  ] as const
+
+  it.each(NOT_A_KEY)('refuses %s as a verify key, and says only what the variable must be', (_name, text) => {
     expect(() => createSessionVerifier(text)).toThrow(SessionInputError)
     expect(() => createSessionVerifier(text)).toThrow('SESSION_VERIFY_KEY is not base64 of 32 bytes')
   })
 
-  it('reads what the signer of the same KEK wrote, and nothing of another KEK', () => {
+  it.each(NOT_A_KEY)('refuses %s as a signing key, and says only what the variable must be', (_name, text) => {
+    expect(() => createSessionSigner(text)).toThrow(SessionInputError)
+    expect(() => createSessionSigner(text)).toThrow('SESSION_SIGNING_KEY is not base64 of 32 bytes')
+    expect(() => sessionVerifyKeyOf(text)).toThrow('SESSION_SIGNING_KEY is not base64 of 32 bytes')
+  })
+})
+
+describe('createSessionVerifier', () => {
+  it('reads what the signer of the same seed wrote, and nothing of another seed', () => {
     const sealed = TEST_SIGNER.seal(KEY, FIELDS)
 
     expect(createSessionVerifier(TEST_VERIFY_KEY).open(KEY, sealed)).toEqual(FIELDS)
-    expect(createSessionVerifier(sessionVerifyKeyOf(Buffer.alloc(32, 9))).open(KEY, sealed)).toEqual({})
+    expect(createSessionVerifier(sessionVerifyKeyOf(Buffer.alloc(32, 9).toString('base64'))).open(KEY, sealed)).toEqual({})
   })
 
   it('has no way to write: a verifier holds no private key, so it has no seal', () => {
@@ -75,7 +73,7 @@ describe('the signer', () => {
 
     expect(sealed).toEqual({
       ...FIELDS,
-      sig: '062802be9957a9be9dd0af066e80315b20afdb35a3d6d32b6da13c22acfde4fac35c3aa073d60b76fec8293be80f24ac46fab431501391a990dad6c42975cd0e'
+      sig: '1256156841b85f8fe83e00cdf88c63c6b5c7016dfffa60fce5bbf0a3af7ac8f623d06d9561a5288872b1e76dd792e7f1db6574a2e550bc0134aee6e3c82e8e09'
     })
     expect(sealed[SESSION_SIGNATURE_FIELD]).toMatch(/^[0-9a-f]{128}$/)
   })
@@ -119,7 +117,7 @@ describe('open', () => {
     expect(stored[SESSION_SIGNATURE_FIELD]).toBeDefined()
   })
 
-  it('refuses a hash with no signature, which is every hash a forger writes by hand and every session of 0.14.0', () => {
+  it('refuses a hash with no signature, which is every hash a forger writes by hand and every session before 0.15.0', () => {
     expect(TEST_VERIFIER.open(KEY, FIELDS)).toEqual({})
     expect(TEST_VERIFIER.open(KEY, {})).toEqual({})
     expect(TEST_VERIFIER.open(KEY, { ...FIELDS, mac: TEST_SIGNER.seal(KEY, FIELDS)['sig'] ?? '' })).toEqual({})

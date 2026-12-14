@@ -1,17 +1,17 @@
-import { createSessionVerifier, deriveSessionSigner, sessionVerifyKeyOf } from '../../src/session/sessionSignature.mts'
+import { createSessionSigner, createSessionVerifier, sessionVerifyKeyOf } from '../../src/session/sessionSignature.mts'
 
-/** The KEK the tests derive their session keys from, as a service derives them from its `KEYGRIP_KEK`. */
-export const TEST_KEK = Buffer.alloc(32, 7)
+/** What a service that creates or rotates a session is given as `SESSION_SIGNING_KEY`: base64 of 32 bytes. */
+export const TEST_SIGNING_KEY = Buffer.alloc(32, 7).toString('base64')
 
-/** What a service that creates or rotates a session holds: `deriveSessionSigner(readKek(KEYGRIP_KEK))`. */
-export const TEST_SIGNER = deriveSessionSigner(TEST_KEK)
+/** What it holds: it signs, and opens what it signed. */
+export const TEST_SIGNER = createSessionSigner(TEST_SIGNING_KEY)
 
-/** What a service that only reads a session holds: the public key of the KEK, as `SESSION_VERIFY_KEY` writes it. */
-export const TEST_VERIFY_KEY = sessionVerifyKeyOf(TEST_KEK)
+/** What a service that only reads a session is given as `SESSION_VERIFY_KEY`: the public key, plain text. */
+export const TEST_VERIFY_KEY = sessionVerifyKeyOf(TEST_SIGNING_KEY)
 export const TEST_VERIFIER = createSessionVerifier(TEST_VERIFY_KEY)
 
 /** A second signer, for the tests that prove a hash signed with another key is refused. */
-export const OTHER_SIGNER = deriveSessionSigner(Buffer.alloc(32, 9))
+export const OTHER_SIGNER = createSessionSigner(Buffer.alloc(32, 9).toString('base64'))
 
 /** Seeds a session hash as a service wrote it: with its signature. A hash seeded with `seedHash` has none, which is what a forgery looks like. */
 export function seedSealed(

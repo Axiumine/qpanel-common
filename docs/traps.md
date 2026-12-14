@@ -85,7 +85,7 @@ messages). `Math.random` is banned: the clock, the uuids and the lifetime are in
 tokens and of Keygrip.
 
 ⚠️ **A session hash is signed, and `readSessionHash` is the only door it is read through** (S-01, ADR-053). `createKeyspace(prefix, sessions)` takes the signer (a
-service that writes) or the verifier (one that only reads) and carries it; `writePair` signs both hashes with `keys.sessions.seal(key, fields)`, and a read is
+service that writes, from `SESSION_SIGNING_KEY`) or the verifier (one that only reads, from `SESSION_VERIFY_KEY`) and carries it; `writePair` signs both hashes with `keys.sessions.seal(key, fields)`, and a read is
 `keys.sessions.open(key, hash)`, which answers `{}` for a hash that is unsigned, changed or under another key. Only a `SigningKeyspace` reaches `createSession` and `rotateSession`. A new function that reads a session with `hGetAll` by hand skips the check: do not write one (the
 revoke helpers that use `hGet` on a refresh hash only decide what to *delete*, which a Redis writer could do anyway). A claim cannot be named `sig`. The
 test helpers `seedSealed` and `unsealed` (`test/support/sessionKeys.mts`) seed and read a session as a service does; `seedHash` writes the hash of a forger.

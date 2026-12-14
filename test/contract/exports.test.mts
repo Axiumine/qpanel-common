@@ -138,10 +138,10 @@ const PUBLIC_API: Record<string, string[]> = {
   './session/keyspace': ['assertRedisPrefix', 'createKeyspace'],
   './session/passwordCheck': ['PASSWORD_CHECK_SECONDS', 'hasRecentPasswordCheck', 'stampPasswordCheck'],
   './session/sessionSignature': [
+    'SESSION_KEY_BYTES',
     'SESSION_SIGNATURE_FIELD',
-    'SESSION_VERIFY_KEY_BYTES',
+    'createSessionSigner',
     'createSessionVerifier',
-    'deriveSessionSigner',
     'sessionVerifyKeyOf'
   ],
   './session/lifecycle': [

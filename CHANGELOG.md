@@ -19,12 +19,12 @@ Released by pushing the tag `v0.15.0`: `release.yml` builds the tarball on a Git
 
 ### Added
 
-- `session/sessionSignature`: an Ed25519 signature on each session hash, with a key that is not in Redis. `deriveSessionSigner(kek)` (the private
-  key is the Ed25519 seed `HKDF-SHA-256(KEK, no salt, "qpanel/session-signature/v1", 32 bytes)`) seals and opens, and is for the services
-  that write a session (the public service at login, the refresh service at rotation). `createSessionVerifier(SESSION_VERIFY_KEY)` only
-  opens, and is for the services that read one (resource, logout): they hold the public key, base64 of its 32 bytes, which
-  `sessionVerifyKeyOf(kek)` prints and which is not a secret, and so cannot write a session. The message is JSON of
-  `[context, redis key, sorted [name, value] pairs]`; the signature is 128 hex digits in the field `sig`.
+- `session/sessionSignature`: an Ed25519 signature on each session hash, with a key that is not in Redis. `createSessionSigner(SESSION_SIGNING_KEY)`
+  (base64 of 32 random bytes, the Ed25519 seed, independent of `KEYGRIP_KEK`) seals and opens, and is for the services that write a session
+  (the public service at login, the refresh service at rotation). `createSessionVerifier(SESSION_VERIFY_KEY)` only opens, and is for the
+  services that read one (resource, logout): they hold the public key, base64 of its 32 bytes, which `sessionVerifyKeyOf(signingKey)` prints and
+  which is not a secret, and so cannot write a session. The message is JSON of `[context, redis key, sorted [name, value] pairs]`; the signature
+  is 128 lower-case hex digits in the field `sig`, and anything else is no signature.
 - `Keyspace.sessions`, and `SigningKeyspace` for a keyspace that can also write. `createKeyspace(prefix, sessions)` answers a `SigningKeyspace` for
   a signer and a `Keyspace` for a verifier: `createSession` and `rotateSession` take the first, so a service that cannot sign cannot be wired to
   write.

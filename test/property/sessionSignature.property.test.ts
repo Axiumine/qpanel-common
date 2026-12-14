@@ -2,8 +2,8 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
+  createSessionSigner,
   createSessionVerifier,
-  deriveSessionSigner,
   SESSION_SIGNATURE_FIELD,
   sessionVerifyKeyOf
 } from '../../src/session/sessionSignature.mts'
@@ -104,7 +104,7 @@ describe('the session signature, fuzzed', () => {
     )
   })
 
-  it('gives every KEK of 32 bytes a public key of its own that reads what its signer writes and nothing of another signer', () => {
+  it('gives every seed of 32 bytes a public key of its own that reads what its signer writes and nothing of another signer', () => {
     fc.assert(
       fc.property(
         fc.uint8Array({ minLength: 32, maxLength: 32 }),
@@ -113,11 +113,13 @@ describe('the session signature, fuzzed', () => {
         (a, b, key) => {
           fc.pre(!Buffer.from(a).equals(Buffer.from(b)))
 
-          const signer = deriveSessionSigner(Buffer.from(a))
-          const verifier = createSessionVerifier(sessionVerifyKeyOf(Buffer.from(a)))
-          const other = deriveSessionSigner(Buffer.from(b))
+          const seedA = Buffer.from(a).toString('base64')
+          const seedB = Buffer.from(b).toString('base64')
+          const signer = createSessionSigner(seedA)
+          const verifier = createSessionVerifier(sessionVerifyKeyOf(seedA))
+          const other = createSessionSigner(seedB)
 
-          expect(sessionVerifyKeyOf(Buffer.from(a))).not.toBe(sessionVerifyKeyOf(Buffer.from(b)))
+          expect(sessionVerifyKeyOf(seedA)).not.toBe(sessionVerifyKeyOf(seedB))
           expect(verifier.open(key, signer.seal(key, { adminId: '1' }))).toEqual({ adminId: '1' })
           expect(verifier.open(key, other.seal(key, { adminId: '1' }))).toEqual({})
         }
