@@ -73,6 +73,9 @@ export interface Keyspace {
   passwordCheck(familyId: string): string
 }
 
+/** What a keyspace names and nothing of the sessions' signature: what a command that touches no session needs (the Keygrip commands). */
+export type KeyNames = Omit<Keyspace, 'sessions'>
+
 /** A keyspace whose sessions can also be written: what a service that creates or rotates one holds (`createSession`, `rotateSession`). */
 export interface SigningKeyspace extends Keyspace {
   readonly sessions: SessionSigner
@@ -84,14 +87,14 @@ export interface SigningKeyspace extends Keyspace {
  * production every session would be open to a Redis writer again (S-01). The type of the answer says which half the service holds:
  * only a `SigningKeyspace` creates or rotates a session.
  */
+export function createKeyspace(prefix: string): KeyNames
 export function createKeyspace(prefix: string, sessions: SessionSigner): SigningKeyspace
 export function createKeyspace(prefix: string, sessions: SessionVerifier): Keyspace
-export function createKeyspace(prefix: string, sessions: SessionVerifier): Keyspace {
+export function createKeyspace(prefix: string, sessions?: SessionVerifier): KeyNames | Keyspace {
   assertRedisPrefix(prefix)
 
-  return {
+  const names: KeyNames = {
     prefix,
-    sessions,
     session: (prefixedToken) => `${prefix}${hashSessionToken(prefixedToken)}`,
     tombstone: (prefixedRefreshToken) => `${prefix}used:${hashSessionToken(prefixedRefreshToken)}`,
     refreshClaim: (prefixedRefreshToken) => `${prefix}claim:${hashSessionToken(prefixedRefreshToken)}`,
@@ -104,4 +107,6 @@ export function createKeyspace(prefix: string, sessions: SessionVerifier): Keysp
     keygrip: () => `${prefix}keygrip`,
     passwordCheck: (familyId) => `${prefix}pwcheck:${segment(familyId)}`
   }
+
+  return sessions === undefined ? names : { ...names, sessions }
 }

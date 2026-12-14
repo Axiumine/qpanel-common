@@ -3,6 +3,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { sha256Hex } from './digest.mjs'
 import { KeygripError } from './errors.mjs'
 import type { Keyspace } from './keyspace.mjs'
+
+/** What the Keygrip record needs of a keyspace: the name of its one key. A keyspace made with no session keys is enough. */
+export type KeygripKeys = Pick<Keyspace, 'keygrip'>
 import { SESSION_CAP_DAYS_REMEMBERED } from './lifetime.mjs'
 
 /**
@@ -172,7 +175,7 @@ export interface KeygripRecord {
  * The two failures are two because they need two fixes: a missing record means nobody seeded this namespace (run the seed),
  * a mismatch means a record exists and this process holds a different KEK.
  */
-export async function readKeygrip(store: KeygripReadStore, keys: Keyspace, kek: Buffer): Promise<KeygripRecord> {
+export async function readKeygrip(store: KeygripReadStore, keys: KeygripKeys, kek: Buffer): Promise<KeygripRecord> {
   const record = await store.hGetAll(keys.keygrip())
 
   if (!record['wrapped'] || !record['version'] || !record['fp']) throw new KeygripError('KEYGRIP_RECORD_MISSING')
@@ -200,7 +203,7 @@ export async function readKeygrip(store: KeygripReadStore, keys: Keyspace, kek: 
  * ⚠️ **Presence only: it never reads the KEK and never unwraps anything.** It cannot see a fleet-wide wrong prefix (the
  * seed ran under the same wrong `REDIS_KEY`, and every service agrees); it catches one service out of step with the rest.
  */
-export async function assertRedisNamespace(store: KeygripReadStore, keys: Keyspace): Promise<void> {
+export async function assertRedisNamespace(store: KeygripReadStore, keys: KeygripKeys): Promise<void> {
   const record = await store.hGetAll(keys.keygrip())
 
   if (!record['wrapped']) throw new KeygripError('KEYGRIP_RECORD_MISSING')
@@ -218,7 +221,7 @@ function keygripFields(keys: readonly KeygripKey[], version: number, kek: Buffer
  */
 export async function writeKeygrip(
   store: KeygripWriteStore,
-  keys: Keyspace,
+  keys: KeygripKeys,
   record: { keys: readonly KeygripKey[]; version: number },
   kek: Buffer,
   random: RandomBytes = randomBytes
@@ -291,7 +294,7 @@ export function retireKeygripKey(keys: readonly KeygripKey[], id: string): Keygr
 /** The record after a CLI wrote it: what the operator prints (the version and the fingerprint; never the keys). */
 async function writeNext(
   store: KeygripWriteStore,
-  keys: Keyspace,
+  keys: KeygripKeys,
   next: { keys: KeygripKey[]; version: number },
   kek: Buffer,
   random: RandomBytes
@@ -307,7 +310,7 @@ async function writeNext(
  */
 export async function seedKeygrip(
   store: KeygripReadStore & KeygripWriteStore,
-  keys: Keyspace,
+  keys: KeygripKeys,
   kek: Buffer,
   now: Date = new Date(),
   random: RandomBytes = randomBytes
@@ -320,7 +323,7 @@ export async function seedKeygrip(
 /** Rotates the stored record: reads it, mints a new signer, writes version + 1. Every service picks it up when it next reads the record (at boot). */
 export async function rotateKeygrip(
   store: KeygripReadStore & KeygripWriteStore,
-  keys: Keyspace,
+  keys: KeygripKeys,
   kek: Buffer,
   now: Date = new Date(),
   random: RandomBytes = randomBytes
@@ -339,7 +342,7 @@ export async function rotateKeygrip(
 /** Retires one key of the stored record (`retireKeygripKey`): reads it, drops the key, writes version + 1. */
 export async function retireKeygrip(
   store: KeygripReadStore & KeygripWriteStore,
-  keys: Keyspace,
+  keys: KeygripKeys,
   kek: Buffer,
   id: string,
   random: RandomBytes = randomBytes

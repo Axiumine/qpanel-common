@@ -72,6 +72,15 @@ describe('createKeyspace and the session keys', () => {
     expect(writer.sessions.open(key, sealed)).toEqual({ adminId: '1' })
   })
 
+  it('names its keys with no session keys at all, for a command that touches no session, and then holds none', () => {
+    const names = createKeyspace('qpanel_dev:')
+
+    expect(names.keygrip()).toBe('qpanel_dev:keygrip')
+    expect(names.session('access:t')).toBe(createKeyspace('qpanel_dev:', TEST_VERIFIER).session('access:t'))
+    expect('sessions' in names).toBe(false)
+    expect(() => createKeyspace('qpanel_dev')).toThrow(SessionInputError)
+  })
+
   it('reads a session whatever the prefix: the key of the hash, not the prefix, is what is signed', () => {
     const sealed = createKeyspace('qpanel_dev:', TEST_SIGNER).sessions.seal(key, { adminId: '1' })
 

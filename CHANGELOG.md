@@ -8,6 +8,17 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-14
+
+Released by pushing the tag `v0.16.0`.
+
+### Added
+
+- `createKeyspace(prefix)` with no second argument names the keys and holds no session keys (`KeyNames`: a `Keyspace` without `sessions`), for a command that touches
+  no session, such as the Keygrip commands of `qpanel-db-setup`. The Keygrip functions (`readKeygrip`, `seedKeygrip`, `rotateKeygrip`, `retireKeygrip`,
+  `assertRedisNamespace`, `writeKeygrip`) take `KeygripKeys`, `Pick<Keyspace, 'keygrip'>`, so they accept it and a full keyspace alike. Session functions
+  still take a `Keyspace` or a `SigningKeyspace`: a keyspace with no session keys cannot be passed to them.
+
 ## [0.15.0] - 2026-12-14
 
 Released by pushing the tag `v0.15.0`: `release.yml` builds the tarball on a GitHub-hosted VM and publishes it (ADR-027, ADR-052).
