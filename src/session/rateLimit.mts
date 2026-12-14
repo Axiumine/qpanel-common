@@ -172,12 +172,17 @@ function ipv6Hextets(address: string): number[] | null {
 
   if (host === undefined) return null
 
-  const text = host.slice(1, -1)
-  const gap = text.indexOf('::')
-  const groups = (part: string): string[] => part.split(':').filter((group) => group !== '')
-  const front = groups(gap === -1 ? text : text.slice(0, gap))
-  const back = gap === -1 ? [] : groups(text.slice(gap + 2))
-  const zeros = gap === -1 ? [] : Array.from({ length: 8 - front.length - back.length }, () => '0')
+  // Either side of the `::`, when there is one, and the whole address as the first side when there is none: the groups written,
+  // and as many zeros between them as make eight (none for an address with all eight written).
+  const halves = host.slice(1, -1).split('::')
+  const groups = (half: readonly string[]): string[] =>
+    half
+      .join()
+      .split(':')
+      .filter((group) => group !== '')
+  const front = groups(halves.slice(0, 1))
+  const back = groups(halves.slice(1))
+  const zeros = Array.from({ length: 8 - front.length - back.length }, () => '0')
 
   return [...front, ...zeros, ...back].map((group) => parseInt(group, 16))
 }

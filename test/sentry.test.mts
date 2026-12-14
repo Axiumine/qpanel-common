@@ -338,6 +338,8 @@ describe('scrubSentryEvent: free text', () => {
       'Variable "$password" got invalid value "hunter2',
       'Variable "$password" got invalid value [Filtered]'
     ],
+    // Cut short with words after it: the whole rest is the value, as the quote that never closes has no end.
+    ['a value cut short, with more words after it', 'got invalid value "hunter2 and more words', 'got invalid value [Filtered]'],
     ['a quoted value with an escaped quote', 'got invalid value "ab\\"cd" rest', 'got invalid value [Filtered] rest'],
     [
       'an enum value cut short',

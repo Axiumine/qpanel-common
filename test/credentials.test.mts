@@ -239,6 +239,15 @@ describe('the password policy', () => {
       expect(checkPassword('xxΝΙΚΟxx-Pass1', greek)).toBeNull()
     })
 
+    // The fold is for case, and for the one letter whose lower case depends on its place. It does not equate spellings: the eszett
+    // is not `ss`, so a name written one way is not found in a password written the other.
+    it('does not take the eszett for ss, nor any other spelling for another', () => {
+      expect(checkPassword('xxStraße-Pass1', 'strasse@example.com')).toBeNull()
+      expect(checkPassword('xxSTRASSE-Pass1', 'strasse@example.com')).toBe(HAS_NAME)
+      expect(checkPassword('xxSTRASSE-Pass1', 'straße@example.com')).toBeNull()
+      expect(checkPassword('xxStraße-Pass1', 'straße@example.com')).toBe(HAS_NAME)
+    })
+
     it('does not look at the domain, and reports the length before the other rules', () => {
       expect(checkPassword('Example.com-Pass1', email)).toBeNull()
       expect(checkPassword('owner', email)).toBe(TOO_SHORT)
