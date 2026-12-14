@@ -44,6 +44,7 @@ is possible (`RATE_LIMITS.loginEmail` is deprecated), `RefreshRefusedError` has 
   and `loginGlobal` (300 an hour per email), with `assertBelowRateLimit`, `recordRateLimitHit`, `clearRateLimit` and `pairIdentity`. One LAN
   host that knows the admin's email could keep the login refused for everyone: `loginEmail` counted every attempt for all callers together.
   `loginEmail` stays one release, deprecated.
+- `RATE_LIMITS.setupStatus` (60 a minute per client network): `setupStatus` needs no session and one query of a small pool.
 - `networkIdentity(address)`: an IPv4 address as it is, an IPv6 address as its /64 (a host is given a whole /64), an IPv4-mapped one as the
   IPv4 address it wraps. Limits keyed on a full IPv6 address gave a host with a /64 as many counters as it liked.
 - `RefreshRefusedError.revoked`: whether the walk of the lineage removed a session. A replay of a consumed token can come any number of times

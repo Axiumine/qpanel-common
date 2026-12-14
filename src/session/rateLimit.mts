@@ -52,6 +52,8 @@ export interface RateLimitPolicy {
  *   count, or an eight-tab wake-from-sleep burst spends the allowance in a second.
  * - `revealSecret`: `revealSecret` calls per admin per minute (docs/security.md: about 30).
  * - `setup`: first-run `setupAdmin` attempts per client address.
+ * - `setupStatus`: `setupStatus` queries per client network per minute. It needs no session and runs one query on a pool of a few
+ *   connections: a loop of them from one host would hold the pool the login needs. The SPA asks once when it loads.
  * - `emailChange`: email-change requests per admin per hour: each one sends two mails.
  * - `passwordChange`: `changePassword` attempts per admin per hour, counted before the password is looked at, so a refused caller
  *   costs one Redis `INCR` and no bcrypt. A session that stole the admin's access token gets ten guesses at the current password
@@ -69,6 +71,7 @@ export const RATE_LIMITS = {
   refreshFamily: { bucket: 'refresh:family', limit: 20, windowSeconds: 3600 },
   revealSecret: { bucket: 'reveal', limit: 30, windowSeconds: 60 },
   setup: { bucket: 'setup', limit: 10, windowSeconds: 3600 },
+  setupStatus: { bucket: 'setup-status', limit: 60, windowSeconds: 60 },
   emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 },
   passwordChange: { bucket: 'password-change', limit: 10, windowSeconds: 3600 },
   emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }
