@@ -29,9 +29,6 @@ export const SESSION_SIGNATURE_FIELD = 'sig'
 /** Bytes of an Ed25519 seed (`SESSION_SIGNING_KEY`) and of a public key (`SESSION_VERIFY_KEY`), each written as base64. */
 export const SESSION_KEY_BYTES = 32
 
-/** Bytes of an Ed25519 signature. */
-const SIGNATURE_BYTES = 64
-
 /** The first element of what is signed, so a signature made for another purpose with the same key could never be taken for this one. */
 const SESSION_SIGNATURE_CONTEXT = 'qpanel-session-signature-v1'
 
@@ -63,15 +60,11 @@ function verifierOf(publicKey: KeyObject): SessionVerifier {
     open(redisKey, stored) {
       const { [SESSION_SIGNATURE_FIELD]: signature, ...fields } = stored
       // `Buffer.from` reads hex leniently (it stops at the first character that is not a digit, and takes upper case): what it read is
-      // written back and has to be the text it came from, 64 bytes, or the hash is no session. `String` turns a missing field into text no
-      // signature is.
+      // written back and has to be the text it came from, or the hash is no session. A length that is not an Ed25519 signature's is refused
+      // by `verify`. `String` turns a missing field into text no signature is.
       const bytes = Buffer.from(String(signature), 'hex')
 
-      return bytes.length === SIGNATURE_BYTES &&
-        bytes.toString('hex') === signature &&
-        verify(null, messageOf(redisKey, fields), publicKey, bytes)
-        ? fields
-        : {}
+      return bytes.toString('hex') === signature && verify(null, messageOf(redisKey, fields), publicKey, bytes) ? fields : {}
     }
   }
 }
