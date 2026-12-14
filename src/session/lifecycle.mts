@@ -9,6 +9,7 @@ import {
   sessionCapDeadline,
   sessionCapRemainingSeconds
 } from './lifetime.mjs'
+import { stampPasswordCheck } from './passwordCheck.mjs'
 import { assertUnderRateLimit, RATE_LIMITS } from './rateLimit.mjs'
 import { revokeSessionFamily } from './revoke.mjs'
 import {
@@ -130,7 +131,8 @@ async function deletePair(store: Pick<SessionStore, 'del'>, pair: Pair): Promise
  *   is what lets a tombstone name it in the clear. Deriving it from a token would put the token back into a key name.
  * - **`originalLogin` is stamped once, here.** No rotation moves it.
  *
- * ⚠️ On a failure the pair is deleted before the error is rethrown: a session stored without its TTL never expires.
+ * ⚠️ On a failure the pair is deleted before the error is rethrown: a session stored without its TTL never expires. The login also records
+ * that the password was typed now (`stampPasswordCheck`): the first ten minutes of a session reveal without asking again.
  */
 export async function createSession(
   store: SessionStore,
@@ -148,6 +150,8 @@ export async function createSession(
 
   try {
     await writePair(store, keys, pair, input.adminId, input.claims, lineage, resolved)
+    // A login is a password just typed: a reveal that asks for it again (`passwordCheck.mts`) does not ask again for ten minutes.
+    await stampPasswordCheck(store, keys, lineage.familyId, resolved.now())
   } catch (error) {
     await deletePair(store, pair)
 

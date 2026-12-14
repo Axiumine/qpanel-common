@@ -21,6 +21,11 @@ Released by pushing the tag `v0.14.0`: `release.yml` builds the tarball on a Git
 
 ### Changed
 
+- `createSession` (a login) stamps the password check of its new login: two more commands after the family set (`hSet` and `expire` on
+  `<prefix>pwcheck:<familyId>`), inside the same rollback as the pair. A reveal in the first ten minutes of a session asks for nothing.
+
+### Changed
+
 - Shipping no change to `dist/`: `release.yml` builds the tarball on a hosted VM (S-04), the secret-guard skip rule of the hooks is anchored
   (S-37), `dependabot.yml` has a cooldown (S-10), and the test fixtures use the documentation address range (S-41).
 

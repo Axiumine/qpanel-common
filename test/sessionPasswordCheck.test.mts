@@ -78,6 +78,18 @@ describe('hasRecentPasswordCheck', () => {
     expect(await hasRecentPasswordCheck(fake, keys, 'fam-1', NOW)).toBe(false)
   })
 
+  // `Number` also reads these as the time that was meant: a stored text that is not a plain integer is refused before it is read.
+  it.each([`${NOW}.0`, ` ${NOW}`, `${NOW} `, `+${NOW}`, `${NOW}e0`, `0x${NOW.toString(16)}`, `${NOW}x`, `x${NOW}`])(
+    'answers false for %j, which Number reads as the time',
+    async (value) => {
+      const fake = new FakeRedis()
+
+      fake.seedHash(keys.passwordCheck('fam-1'), { at: value })
+
+      expect(await hasRecentPasswordCheck(fake, keys, 'fam-1', NOW)).toBe(false)
+    }
+  )
+
   it.each(['', 'abc', '12x', '-5', '1.5', ' 5', '5 ', '1e3', '0x10'])(
     'answers false for a stored value of %j',
     async (value) => {

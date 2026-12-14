@@ -72,8 +72,12 @@ describe('createSession', () => {
       ['expire', index, 2_592_000],
       ['hExpire', index, field, 86_400],
       ['sAdd', family, [keyAccess, keyRefresh]],
-      ['expire', family, 86_400]
+      ['expire', family, 86_400],
+      // The login is a password just typed.
+      ['hSet', keys.passwordCheck(uuid(1)), { at: String(fake.now) }],
+      ['expire', keys.passwordCheck(uuid(1)), 600]
     ])
+    expect(fake.ttlOf(keys.passwordCheck(uuid(1)))).toBe(600)
     expect(fake.ttlOf(keyAccess)).toBe(3600)
     expect(fake.ttlOf(keyRefresh)).toBe(86_400)
     expect(fake.ttlOf(family)).toBe(86_400)
@@ -141,11 +145,14 @@ describe('createSession', () => {
     ['the access hash', 1],
     ['the refresh hash', 2],
     ['the index', 3],
-    ['an expire', 0]
+    ['the record of the typed password', 4],
+    ['an expire', 0],
+    ['the expire of the record of the typed password', -1]
   ])('leaves nothing behind when %s fails to write', async (_name, nth) => {
     const { fake, env } = setup()
 
     if (nth === 0) fake.failOn('expire', 2)
+    else if (nth === -1) fake.failOn('expire', 5)
     else fake.failOn('hSet', nth)
 
     await expect(createSession(fake, keys, { adminId: '7', claims: CLAIMS, rememberMe: true }, env)).rejects.toThrow(
