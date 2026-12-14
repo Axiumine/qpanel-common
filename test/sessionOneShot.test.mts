@@ -117,9 +117,15 @@ describe('setup token', () => {
 
 describe('email-change token', () => {
   const changedAt = new Date('2026-11-29T08:15:30.123Z')
-  const change = (newEmail: string) => ({ newEmail, oldEmail: 'old@example.com', passwordChangedAt: changedAt })
+  const updatedAt = new Date('2026-11-30T09:16:31.456Z')
+  const change = (newEmail: string) => ({
+    newEmail,
+    oldEmail: 'old@example.com',
+    passwordChangedAt: changedAt,
+    adminUpdatedAt: updatedAt
+  })
   const stored = (newEmail: string): string =>
-    `{"newEmail":"${newEmail}","oldEmail":"old@example.com","passwordChangedAt":"2026-11-29T08:15:30.123Z"}`
+    `{"newEmail":"${newEmail}","oldEmail":"old@example.com","passwordChangedAt":"2026-11-29T08:15:30.123Z","adminUpdatedAt":"2026-11-30T09:16:31.456Z"}`
 
   it('stores the change and the admin state it was issued against under the digest of the token for 24 hours', async () => {
     const fake = new FakeRedis()
@@ -131,7 +137,7 @@ describe('email-change token', () => {
     expect(fake.keys().join()).not.toContain(token)
   })
 
-  it('stores the three fields and nothing else the caller handed over', async () => {
+  it('stores the four fields and nothing else the caller handed over', async () => {
     const fake = new FakeRedis()
     const row = { ...change('new@example.com'), passwordHash: 'a stored hash' }
     const token = await issueEmailChangeToken(fake, keys, row, fixed(12))
@@ -142,6 +148,14 @@ describe('email-change token', () => {
   it('refuses to issue against a password-changed time that is no time, and stores nothing', async () => {
     const fake = new FakeRedis()
     const invalid = { ...change('new@example.com'), passwordChangedAt: new Date('never') }
+
+    await expect(issueEmailChangeToken(fake, keys, invalid)).rejects.toThrow(RangeError)
+    expect(fake.calls).toEqual([])
+  })
+
+  it('refuses to issue against an admin-updated time that is no time, and stores nothing', async () => {
+    const fake = new FakeRedis()
+    const invalid = { ...change('new@example.com'), adminUpdatedAt: new Date('never') }
 
     await expect(issueEmailChangeToken(fake, keys, invalid)).rejects.toThrow(RangeError)
     expect(fake.calls).toEqual([])
@@ -166,7 +180,12 @@ describe('email-change token', () => {
     expect(await readEmailChangeToken({ get: () => Promise.resolve(undefined) }, keys, 'unknown')).toBeNull()
   })
 
-  const whole = { newEmail: 'new@example.com', oldEmail: 'old@example.com', passwordChangedAt: '2026-11-29T08:15:30.123Z' }
+  const whole = {
+    newEmail: 'new@example.com',
+    oldEmail: 'old@example.com',
+    passwordChangedAt: '2026-11-29T08:15:30.123Z',
+    adminUpdatedAt: '2026-11-30T09:16:31.456Z'
+  }
 
   it.each([
     ['the bare address 0.4.0 stored', 'new@example.com'],
@@ -180,7 +199,10 @@ describe('email-change token', () => {
     ['an old address that is not text', JSON.stringify({ ...whole, oldEmail: null })],
     ['no password-changed time', JSON.stringify({ ...whole, passwordChangedAt: undefined })],
     ['a password-changed time that is a number', JSON.stringify({ ...whole, passwordChangedAt: 5 })],
-    ['a password-changed time that is no time', JSON.stringify({ ...whole, passwordChangedAt: 'never' })]
+    ['a password-changed time that is no time', JSON.stringify({ ...whole, passwordChangedAt: 'never' })],
+    ['no admin-updated time, as an earlier release stored it', JSON.stringify({ ...whole, adminUpdatedAt: undefined })],
+    ['an admin-updated time that is a number', JSON.stringify({ ...whole, adminUpdatedAt: 5 })],
+    ['an admin-updated time that is no time', JSON.stringify({ ...whole, adminUpdatedAt: 'never' })]
   ])('refuses a stored value with %s', async (_name, value) => {
     const fake = new FakeRedis()
 
@@ -189,7 +211,7 @@ describe('email-change token', () => {
     expect(await readEmailChangeToken(fake, keys, 't')).toBeNull()
   })
 
-  it('reads a whole stored value, and hands over its three fields only', async () => {
+  it('reads a whole stored value, and hands over its four fields only', async () => {
     const fake = new FakeRedis()
 
     fake.seedString(keys.emailChange('t'), JSON.stringify({ ...whole, extra: 'x' }))

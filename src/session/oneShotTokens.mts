@@ -68,6 +68,11 @@ export async function deleteSetupToken(store: Pick<OneShotStore, 'del'>, keys: K
  * token proves a request made with the password that was current then, for the address that was current then. The side that
  * confirms applies it only while the row still says both, so that a password change or another email change made meanwhile
  * ends it.
+ *
+ * ⚠️ **`adminUpdatedAt` is what ends a link that an address going away and coming back would bring to life.** The row's `email`
+ * alone cannot tell "still the address this was asked against" from "the address, again, after two more changes": a link for
+ * A to X would apply again once the admin went A, B, A. The row's `updated_at` moves at every write of the row (the only ones are
+ * an email change and a password change), so a link applies only while it holds the value of the request.
  */
 export interface PendingEmailChange {
   /** The address the change moves the admin to. */
@@ -76,6 +81,8 @@ export interface PendingEmailChange {
   oldEmail: string
   /** `admin.password_changed_at` when the change was requested. */
   passwordChangedAt: Date
+  /** `admin.updated_at` when the change was requested. */
+  adminUpdatedAt: Date
 }
 
 /**
@@ -83,8 +90,8 @@ export interface PendingEmailChange {
  * the raw token, for the link mailed to the new address (ADR-009). ⚠️ **The key is the digest**: a read of the keyspace
  * yields nothing that confirms a change. Several tokens can be pending at once; each lives and dies on its own.
  *
- * The three fields are stored and nothing else of `change`. An invalid `passwordChangedAt` throws `RangeError` and stores
- * nothing.
+ * The four fields are stored and nothing else of `change`. An invalid `passwordChangedAt` or `adminUpdatedAt` throws `RangeError`
+ * and stores nothing.
  */
 export async function issueEmailChangeToken(
   store: Pick<OneShotStore, 'set'>,
@@ -93,8 +100,13 @@ export async function issueEmailChangeToken(
   random?: RandomBytes
 ): Promise<string> {
   const token = generateOneShotToken(random)
-  const { newEmail, oldEmail, passwordChangedAt } = change
-  const value = JSON.stringify({ newEmail, oldEmail, passwordChangedAt: passwordChangedAt.toISOString() })
+  const { newEmail, oldEmail, passwordChangedAt, adminUpdatedAt } = change
+  const value = JSON.stringify({
+    newEmail,
+    oldEmail,
+    passwordChangedAt: passwordChangedAt.toISOString(),
+    adminUpdatedAt: adminUpdatedAt.toISOString()
+  })
 
   await store.set(keys.emailChange(token), value, { expiration: { type: 'EX', value: EMAIL_CHANGE_TTL_SECONDS } })
 
@@ -104,13 +116,23 @@ export async function issueEmailChangeToken(
 /** The stored text as a pending change, or `null` for anything else: the bare address that 0.4.0 stored among it. */
 function parseEmailChange(text: string): PendingEmailChange | null {
   try {
-    const { newEmail, oldEmail, passwordChangedAt } = JSON.parse(text) as Record<string, unknown>
+    const { newEmail, oldEmail, passwordChangedAt, adminUpdatedAt } = JSON.parse(text) as Record<string, unknown>
 
-    if (typeof newEmail !== 'string' || typeof oldEmail !== 'string' || typeof passwordChangedAt !== 'string') return null
+    if (
+      typeof newEmail !== 'string' ||
+      typeof oldEmail !== 'string' ||
+      typeof passwordChangedAt !== 'string' ||
+      typeof adminUpdatedAt !== 'string'
+    ) {
+      return null
+    }
 
     const changedAt = new Date(passwordChangedAt)
+    const updatedAt = new Date(adminUpdatedAt)
 
-    return Number.isNaN(changedAt.getTime()) ? null : { newEmail, oldEmail, passwordChangedAt: changedAt }
+    return Number.isNaN(changedAt.getTime()) || Number.isNaN(updatedAt.getTime())
+      ? null
+      : { newEmail, oldEmail, passwordChangedAt: changedAt, adminUpdatedAt: updatedAt }
   } catch {
     return null
   }
@@ -119,8 +141,9 @@ function parseEmailChange(text: string): PendingEmailChange | null {
 /**
  * The pending email change a token names, or `null` when the token is unknown, used or expired, or what is stored is not a
  * pending change. ⚠️ **It does not consume the token** (ADR-009: look it up, update the row, then delete the key): a
- * failed update does not burn it. The caller compares `oldEmail` and `passwordChangedAt` with the `admin` row it holds
- * locked, and calls `deleteEmailChangeToken` once the row is updated.
+ * failed update does not burn it. The caller compares `oldEmail`, `passwordChangedAt` and `adminUpdatedAt` with the `admin` row it
+ * holds locked, and calls `deleteEmailChangeToken` once the row is updated. A value stored by an earlier release, which has no
+ * `adminUpdatedAt`, reads as `null`: that link was good for 24 hours and is not worth a lookup of its own.
  */
 export async function readEmailChangeToken(
   store: Pick<OneShotStore, 'get'>,

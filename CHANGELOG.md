@@ -49,6 +49,10 @@ is possible (`RATE_LIMITS.loginEmail` is deprecated), `RefreshRefusedError` has 
 - `RefreshRefusedError.revoked`: whether the walk of the lineage removed a session. A replay of a consumed token can come any number of times
   and only the first removes anything, so a service audits when `revoked` is `true` (it wrote a row per replay into an append-only table).
 - `withholdText` in `observability/sentry`, which the four services had a copy of (parent ADR-028).
+- ⚠️ **`PendingEmailChange.adminUpdatedAt`** (`admin.updated_at` of the request), stored in the email-change token and read back. A link
+  for A to X applied again once the address went A, B, A, because the row's `email` is `oldEmail` again; the row's `updated_at` has moved
+  by then. A token stored by an earlier release has no such field and reads as `null` (the link was good for 24 hours). A consumer that
+  issues or applies a change passes and compares it.
 
 ### Changed
 

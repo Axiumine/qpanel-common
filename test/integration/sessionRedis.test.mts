@@ -322,7 +322,12 @@ describe('one-shot tokens on a cluster', () => {
   it('stores an email change under the digest of its token for a day, and deletes it', async () => {
     const keys = freshKeys()
     const { cluster } = run
-    const change = { newEmail: 'new@example.com', oldEmail: 'old@example.com', passwordChangedAt: new Date() }
+    const change = {
+      newEmail: 'new@example.com',
+      oldEmail: 'old@example.com',
+      passwordChangedAt: new Date(),
+      adminUpdatedAt: new Date()
+    }
     const token = await issueEmailChangeToken(cluster, keys, change)
 
     expect(await readEmailChangeToken(cluster, keys, token)).toEqual(change)
