@@ -342,11 +342,11 @@ if (load !== undefined) console.info(describeInfisicalLoad(load))
 - A certificate of a private CA, or a self-signed one, is trusted from outside: `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`, set
   **before Node starts** (an env file the program loads itself is too late).
 
-The gates of every package repository use this client too (parent ADR-041): `.githooks/gate-env.mjs`, the same file in
-each, tested here (`test/gateEnv.test.mts`), asks only for what the shell and the env files leave without a value, namely
-the test settings and `QODANA_TOKEN`, from `/shared` and the folder named after the repository. Both folders must exist.
-It reads `NODE_EXTRA_CA_CERTS` from an env file too. CI has no `INFISICAL_*` setting and never asks. Here:
-`/qpanel-common`.
+The gates of every package repository read Infisical with the official SDK, `@infisical/sdk`, not with this client (parent
+ADR-055): `.githooks/gate-env.mjs`, the same file in each, tested here (`test/gateEnv.test.mts`), takes `QODANA_TOKEN` from
+Infisical alone, and the test settings only when neither the shell nor an env file holds them, from `/shared` and the folder
+named after the repository. Both folders must exist. It reads `NODE_EXTRA_CA_CERTS` from an env file too. CI has no
+`INFISICAL_*` setting and never asks. Here: `/qpanel-common`.
 
 ## Role catalogues
 
