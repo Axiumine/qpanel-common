@@ -8,6 +8,12 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+### Changed
+
+- Repo plumbing, **ships no change to `dist/`**: the local Qodana gate (`qodana.sh`, the pre-commit and pre-push steps) and the
+  gates' Infisical reader (`.githooks/gate-env.mjs`, the `@infisical/sdk` dev dependency) are gone. Qodana runs once per release
+  in CI (parent ADR-057). `config/infisical` is unchanged.
+
 ## [0.16.0] - 2026-12-14
 
 Released by pushing the tag `v0.16.0`.

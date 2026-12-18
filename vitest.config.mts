@@ -1,5 +1,3 @@
-import './test/support/gateEnv.mts'
-
 import { defineConfig } from 'vitest/config'
 
 // Unit tests + coverage gate. Top-level `test/*.test.mts`, the Redis suite and the fast-check properties; the contract

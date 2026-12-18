@@ -342,12 +342,6 @@ if (load !== undefined) console.info(describeInfisicalLoad(load))
 - A certificate of a private CA, or a self-signed one, is trusted from outside: `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`, set
   **before Node starts** (an env file the program loads itself is too late).
 
-The gates of every package repository read Infisical with the official SDK, `@infisical/sdk`, not with this client (parent
-ADR-055): `.githooks/gate-env.mjs`, the same file in each, tested here (`test/gateEnv.test.mts`), takes `QODANA_TOKEN` from
-Infisical alone, and the test settings only when neither the shell nor an env file holds them, from `/shared` and the folder
-named after the repository. Both folders must exist. It reads `NODE_EXTRA_CA_CERTS` from an env file too. CI has no
-`INFISICAL_*` setting and never asks. Here: `/qpanel-common`.
-
 ## Role catalogues
 
 ```ts
@@ -535,6 +529,7 @@ parent workspace (a fresh `yarn install` also does it).
 | `yarn test:mutation` | Stryker, mutation score 100. **Never by hand**: `pre-push` and CI run it |
 
 The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Never lower a threshold or remove a gate.
+Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
