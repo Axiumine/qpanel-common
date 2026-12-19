@@ -354,7 +354,8 @@ describe('createDatabase', () => {
           (rejection: unknown) => rejection as NodeJS.ErrnoException
         )
 
-      expect(error?.code).toBe('ECONNREFUSED')
+      // A closed loopback port is refused on a workstation and answered "no route" by the egress guard of the hardened runner (ADR-051).
+      expect(['ECONNREFUSED', 'EHOSTUNREACH']).toContain(error?.code)
       expect(JSON.stringify([error?.message, error?.stack])).not.toMatch(/p%40ss|p@ss|w0rd-Zq9|qpanel_dev_app/)
     } finally {
       await db.destroy()
