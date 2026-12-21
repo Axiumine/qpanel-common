@@ -8,11 +8,45 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
+Released by pushing the tag `v0.17.0`.
+
+⚠️ **Breaking for callers of the Keygrip commands** (`qpanel-db-setup`): `seedKeygrip`, `rotateKeygrip` and `retireKeygrip` now
+need a store with `set` and `del` (`KeygripCasStore`) and keys with `keygripClaim` (`KeygripWriteKeys`).
+
+### Added
+
+- `catalogues/italian`: `isValidPartitaIva`, `isValidCodiceFiscale`, `isValidSdiCode`; browser-safe.
+- `db/schema`: `sshAddress`, `sshHostKey`, `sshIdentity`, `sshUserIdentity`, `serviceCredential`, `domainReminder` (the
+  migrations of `qpanel-db-setup` 0.11.0), `SERVICE_CREDENTIAL_KINDS` and `ServiceCredentialKind`.
+- `encryption/secretCipher`: the purposes `service_credential.secret`, `ssh_identity.private_key`, `ssh_identity.passphrase`,
+  `ssh_identity.pin`.
+- `catalogues/ssh`: the login methods `gssapi-with-mic` and `hostbased`.
+- `connection/ssh`: `identityLocations` on a host, `addresses` on the input (outputs `ssh.address.<n>` and a config block
+  each), the options that turn the two new methods on, and `knownHostsLines`.
+- `session/keygrip`: `watchKeygrip`, `listKeygripHolders`, `undoKeygrip`, `rewrapKeygrip`, `keygripSigningOrder`,
+  `KEYGRIP_POLL_MS`, `KEYGRIP_SIGN_DELAY_MS`; the `KeygripError` codes `KEYGRIP_CONFLICT` and `KEYGRIP_NOTHING_TO_UNDO`;
+  the keys `keygripClaim(version)` and `keygripHolders()`; the record field `issued`.
+- `http/client` (`describeClient`, `normalizeIp`, `ClientInfo`, `USER_AGENT_MAX_LENGTH`) and `audit/writeAuditEvent`, which the
+  services had copies of.
+- `observability/sentry`: `withoutSessionIntegrations`.
+
 ### Changed
 
+- A change of the Keygrip record is a compare-and-set on its version; `rotateKeygripKeys` takes the highest id ever issued as
+  an optional fourth argument.
+- `buildSentryOptions` tells `httpIntegration` not to count requests as sessions.
+- A login label lowers its first letter only, so `GSSAPI` stays in capitals.
 - Repo plumbing, **ships no change to `dist/`**: the local Qodana gate (`qodana.sh`, the pre-commit and pre-push steps) and the
   gates' Infisical reader (`.githooks/gate-env.mjs`, the `@infisical/sdk` dev dependency) are gone. Qodana runs once per release
-  in CI (parent ADR-057). `config/infisical` is unchanged.
+  in CI (parent ADR-057). `config/infisical` is unchanged. The secret guard of the pre-commit hook also reads
+  `INFISICAL_CLIENT_SECRET`.
+
+### Fixed
+
+- `connection/mongodb`: one IPv6 node outside a replica set gives `mongosh 'mongodb://[…]:port/' …`, because `mongosh` cannot
+  read `--host '[…]'`.
 
 ## [0.16.0] - 2026-12-14
 

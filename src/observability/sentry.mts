@@ -303,7 +303,10 @@ export interface SentryOptions<TIntegration> {
 
 /**
  * The options `Sentry.init` gets, or `undefined` while the DSN is empty: no event is built, nothing is sent and there is no
- * transport. Error reporting is optional. `httpIntegration` is the SDK's own, passed in by the service.
+ * transport. Error reporting is optional. `httpIntegration` is the SDK's own, passed in by the service, and is told not to
+ * count requests as sessions: a release in the environment (`SENTRY_RELEASE`, `GITHUB_SHA`) would make it send one per
+ * window, and a session is not an error (ADR-028). The session of the process is one of the SDK's default integrations:
+ * `withoutSessionIntegrations` takes it out.
  *
  * ⚠️ **`dataCollection` names every category, and it must.** Supplying the option at all makes the SDK's base the fully
  * permissive set, so an omitted category is an enabled one: a category a new SDK release adds goes here. ⚠️ **No TLS
@@ -313,7 +316,7 @@ export interface SentryOptions<TIntegration> {
  */
 export function buildSentryOptions<TIntegration>(
   { dsn, environment }: SentryConfig,
-  httpIntegration: (options: { maxIncomingRequestBodySize: 'none' }) => TIntegration
+  httpIntegration: (options: { maxIncomingRequestBodySize: 'none'; trackIncomingRequestsAsSessions: false }) => TIntegration
 ): SentryOptions<TIntegration> | undefined {
   if (!dsn) return undefined
 
@@ -322,7 +325,7 @@ export function buildSentryOptions<TIntegration>(
     // `unknown` rather than `development` when unset: an unset NODE_ENV on a real deployment must not be labelled the one
     // thing it is least likely to be.
     environment: environment || 'unknown',
-    integrations: [httpIntegration({ maxIncomingRequestBodySize: 'none' })],
+    integrations: [httpIntegration({ maxIncomingRequestBodySize: 'none', trackIncomingRequestsAsSessions: false })],
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -340,4 +343,14 @@ export function buildSentryOptions<TIntegration>(
     beforeSend: scrubSentryEvent,
     beforeSendTransaction: scrubSentryEvent
   }
+}
+
+/**
+ * The SDK's default integrations without `ProcessSession`, which opens a session for the process and sends it. For the
+ * function form of `integrations`: `(defaults) => [...withoutSessionIntegrations(defaults), ...options.integrations]`.
+ */
+export function withoutSessionIntegrations<TIntegration extends { name: string }>(
+  defaults: readonly TIntegration[]
+): TIntegration[] {
+  return defaults.filter(({ name }) => name !== 'ProcessSession')
 }

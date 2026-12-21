@@ -4,12 +4,16 @@ import { sha256Hex } from '../../src/session/digest.mts'
 import { KeygripError, RateLimitError, RefreshRaceRetryError, RefreshRefusedError } from '../../src/session/errors.mts'
 import {
   assertRedisNamespace,
+  listKeygripHolders,
   readKek,
   readKeygrip,
   retireKeygrip,
+  rewrapKeygrip,
   rotateKeygrip,
   seedKeygrip,
-  unwrapKeygripKeys
+  undoKeygrip,
+  unwrapKeygripKeys,
+  watchKeygrip
 } from '../../src/session/keygrip.mts'
 import { createKeyspace, type SigningKeyspace } from '../../src/session/keyspace.mts'
 import { createSession, resolveRefreshSession, rotateSession } from '../../src/session/lifecycle.mts'
@@ -397,5 +401,83 @@ describe('the Keygrip record on a cluster', () => {
 
     expect(unwrapKeygripKeys(stored['wrapped'] ?? '', 3, kek)).toEqual(retired.keys)
     expect(JSON.stringify(stored)).not.toContain(retired.keys[0]?.material ?? 'x')
+  })
+})
+
+describe('the Keygrip compare-and-set and watch on a cluster', () => {
+  const kek = readKek(Buffer.alloc(32, 0x21).toString('base64'))
+  const newKek = readKek(Buffer.alloc(32, 0x22).toString('base64'))
+
+  it('lets one of two rotations made at once write, and refuses the other', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+
+    await seedKeygrip(cluster, keys, kek)
+
+    const results = await Promise.allSettled([rotateKeygrip(cluster, keys, kek), rotateKeygrip(cluster, keys, kek)])
+    const refused = results.filter((result) => result.status === 'rejected')
+
+    expect(refused).toHaveLength(1)
+    expect(refused[0]?.reason).toMatchObject({ code: 'KEYGRIP_CONFLICT' })
+    expect((await readKeygrip(cluster, keys, kek)).version).toBe(2)
+    expect(await cluster.ttl(keys.keygripClaim(2))).toBe(-2)
+  })
+
+  it('refuses a version somebody else has claimed, and the claim expires', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+
+    await seedKeygrip(cluster, keys, kek)
+    await cluster.set(keys.keygripClaim(2), '1', { condition: 'NX', expiration: { type: 'EX', value: 60 } })
+
+    await expect(rotateKeygrip(cluster, keys, kek)).rejects.toMatchObject({ code: 'KEYGRIP_CONFLICT' })
+    expect(await cluster.ttl(keys.keygripClaim(2))).toBeGreaterThan(0)
+  })
+
+  it('undoes and rewraps the record', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+
+    await seedKeygrip(cluster, keys, kek)
+    await rotateKeygrip(cluster, keys, kek)
+
+    const undone = await undoKeygrip(cluster, keys, kek)
+    const rewrapped = await rewrapKeygrip(cluster, keys, kek, newKek)
+
+    expect(undone.keys.map((key) => key.id)).toEqual(['k1', 'k2'])
+    expect(rewrapped).toMatchObject({ version: 4, keys: undone.keys })
+    expect(await readKeygrip(cluster, keys, newKek)).toEqual(rewrapped)
+  })
+
+  it('records who holds which version, under a TTL, until the watch stops', async () => {
+    const keys = freshKeys()
+    const { cluster } = run
+
+    await seedKeygrip(cluster, keys, kek)
+
+    let handed = (): void => undefined
+    const taken = new Promise<void>((resolve) => {
+      handed = resolve
+    })
+    const errors: unknown[] = []
+    const watcher = watchKeygrip({
+      client: cluster,
+      keys,
+      kek,
+      service: 'resource',
+      instance: 'test',
+      intervalMs: 60_000,
+      onChange: () => handed(),
+      onError: (error) => errors.push(error)
+    })
+
+    await taken
+    await expect.poll(async () => (await listKeygripHolders(cluster, keys)).map((holder) => holder.version)).toEqual([1])
+    await expect.poll(() => cluster.ttl(keys.keygripHolders())).toBeGreaterThan(0)
+
+    await watcher.stop()
+
+    expect(await listKeygripHolders(cluster, keys)).toEqual([])
+    expect(errors).toEqual([])
   })
 })

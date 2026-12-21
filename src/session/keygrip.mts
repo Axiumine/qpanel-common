@@ -1,11 +1,17 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
 
 import { sha256Hex } from './digest.mjs'
-import { KeygripError } from './errors.mjs'
+import { KeygripError, SessionInputError } from './errors.mjs'
 import type { Keyspace } from './keyspace.mjs'
 
 /** What the Keygrip record needs of a keyspace: the name of its one key. A keyspace made with no session keys is enough. */
 export type KeygripKeys = Pick<Keyspace, 'keygrip'>
+
+/** What a command that writes the record needs: its key and the claim of the version it writes. */
+export type KeygripWriteKeys = Pick<Keyspace, 'keygrip' | 'keygripClaim'>
+
+/** What a watch needs: the record's key and the hash of who holds which version. */
+export type KeygripWatchKeys = Pick<Keyspace, 'keygrip' | 'keygripHolders'>
 import { SESSION_CAP_DAYS_REMEMBERED } from './lifetime.mjs'
 
 /**
@@ -17,6 +23,7 @@ import { SESSION_CAP_DAYS_REMEMBERED } from './lifetime.mjs'
  * | `version` | an integer, bumped by every rotation and authenticated as the AAD of `wrapped` |
  * | `wrapped` | base64 of `iv(12) ‖ tag(16) ‖ ciphertext`, the AES-256-GCM seal of the JSON key array |
  * | `fp` | the first 12 hex characters of the SHA-256 of the key **ids**, in the clear |
+ * | `issued` | the highest `<n>` of the ids `k<n>` ever minted, so that no id names two keys |
  *
  * ⚠️ **Wrapped, and that is the whole security argument for keeping keys in Redis at all.** A dump of Redis yields opaque
  * session digests; raw signing keys next to them would turn one read into the ability to mint any cookie. The KEK lives
@@ -53,6 +60,12 @@ export const KEYGRIP_MAX_KEYS = 5
 /** Never fewer than this many keys survive a rotation: a one-entry array is a fleet with no grace period at all. */
 const KEYGRIP_MIN_KEYS = 2
 
+/** How often a service is to poll the record (`watchKeygrip`'s `intervalMs`). */
+export const KEYGRIP_POLL_MS = 10_000
+
+/** How long a new key only verifies (`keygripSigningOrder`): several polls, so that every service holds it first. */
+export const KEYGRIP_SIGN_DELAY_MS = 60_000
+
 const DAY_MS = 86_400_000
 
 /**
@@ -64,7 +77,10 @@ export interface KeygripKey {
   /** A short opaque label, `k1`, `k7`: what the fingerprint is computed over. */
   id: string
   material: string
-  /** ISO-8601. Drives retirement: a key older than the longest session can no longer be verifying anything. */
+  /**
+   * ISO-8601: when it was minted, or last made the signer again (`undoKeygrip`). Drives retirement: a key older than the
+   * longest session can no longer be verifying anything, and the signing delay of `keygripSigningOrder`.
+   */
   createdAt: string
 }
 
@@ -154,9 +170,15 @@ export interface KeygripReadStore {
   hGetAll(key: string): Promise<Record<string, string>>
 }
 
-/** The command the record is written with: one `HSET` of three fields, which Redis applies atomically. */
+/** The command the record is written with: one `HSET` of all its fields, which Redis applies atomically. */
 export interface KeygripWriteStore {
   hSet(key: string, value: Record<string, string>): Promise<unknown>
+}
+
+/** What a command that changes the record takes: `SET NX` for the claim of a version, and `DEL` to give it back. */
+export interface KeygripCasStore extends KeygripReadStore, KeygripWriteStore {
+  set(key: string, value: string, options: { condition: 'NX'; expiration: { type: 'EX'; value: number } }): Promise<unknown>
+  del(key: string): Promise<unknown>
 }
 
 /** What the record holds, unwrapped. */
@@ -164,6 +186,30 @@ export interface KeygripRecord {
   version: number
   fp: string
   keys: KeygripKey[]
+}
+
+/** The record as read: what it holds, and its fields as Redis has them. */
+async function readStored(
+  store: KeygripReadStore,
+  keys: KeygripKeys,
+  kek: Buffer
+): Promise<{ record: KeygripRecord; fields: Record<string, string> }> {
+  const fields = await store.hGetAll(keys.keygrip())
+
+  if (!fields['wrapped'] || !fields['version'] || !fields['fp']) throw new KeygripError('KEYGRIP_RECORD_MISSING')
+
+  const version = Number(fields['version'])
+  let unwrapped: KeygripKey[]
+
+  try {
+    unwrapped = unwrapKeygripKeys(fields['wrapped'], version, kek)
+  } catch {
+    throw new KeygripError('KEYGRIP_KEK_MISMATCH')
+  }
+
+  if (unwrapped.length === 0) throw new KeygripError('KEYGRIP_RECORD_MISSING')
+
+  return { record: { version, fp: fields['fp'], keys: unwrapped }, fields }
 }
 
 /**
@@ -176,22 +222,7 @@ export interface KeygripRecord {
  * a mismatch means a record exists and this process holds a different KEK.
  */
 export async function readKeygrip(store: KeygripReadStore, keys: KeygripKeys, kek: Buffer): Promise<KeygripRecord> {
-  const record = await store.hGetAll(keys.keygrip())
-
-  if (!record['wrapped'] || !record['version'] || !record['fp']) throw new KeygripError('KEYGRIP_RECORD_MISSING')
-
-  const version = Number(record['version'])
-  let unwrapped: KeygripKey[]
-
-  try {
-    unwrapped = unwrapKeygripKeys(record['wrapped'], version, kek)
-  } catch {
-    throw new KeygripError('KEYGRIP_KEK_MISMATCH')
-  }
-
-  if (unwrapped.length === 0) throw new KeygripError('KEYGRIP_RECORD_MISSING')
-
-  return { version, fp: record['fp'], keys: unwrapped }
+  return (await readStored(store, keys, kek)).record
 }
 
 /**
@@ -209,31 +240,43 @@ export async function assertRedisNamespace(store: KeygripReadStore, keys: Keygri
   if (!record['wrapped']) throw new KeygripError('KEYGRIP_RECORD_MISSING')
 }
 
-/** The hash fields of a wrapped record. */
-function keygripFields(keys: readonly KeygripKey[], version: number, kek: Buffer, random: RandomBytes): Record<string, string> {
-  return { version: String(version), wrapped: wrapKeygripKeys(keys, version, kek, random), fp: keygripFingerprint(keys) }
+/** What `writeKeygrip` writes. */
+export interface KeygripRecordToWrite {
+  keys: readonly KeygripKey[]
+  version: number
+  /** The highest number ever given to a key id; absent, the highest in `keys`. */
+  issued?: number | undefined
+}
+
+// The highest `<n>` of the ids `k<n>`, or `floor` when that is higher.
+function highestKeyNumber(keys: readonly KeygripKey[], floor: number): number {
+  return keys.reduce((max, key) => Math.max(max, Number(/^k(\d+)$/.exec(key.id)?.[1] ?? 0)), floor)
 }
 
 /**
- * Writes the record: version, the wrapped array and its fingerprint, in one `HSET`. ⚠️ **No compare-and-set**: the caller is
- * a CLI that an operator runs one at a time. Two concurrent rotations both read version N and write N+1; the last write wins
- * and the first one's new signer is lost, whole (a single `HSET` never leaves a torn record).
+ * Writes the record in one `HSET`, which never leaves a torn one. ⚠️ **No compare-and-set**: it overwrites whatever is there.
+ * `seedKeygrip`, `rotateKeygrip`, `retireKeygrip`, `undoKeygrip` and `rewrapKeygrip` are the guarded ways to change it.
  */
 export async function writeKeygrip(
   store: KeygripWriteStore,
   keys: KeygripKeys,
-  record: { keys: readonly KeygripKey[]; version: number },
+  record: KeygripRecordToWrite,
   kek: Buffer,
   random: RandomBytes = randomBytes
 ): Promise<void> {
-  await store.hSet(keys.keygrip(), keygripFields(record.keys, record.version, kek, random))
+  await store.hSet(keys.keygrip(), {
+    version: String(record.version),
+    wrapped: wrapKeygripKeys(record.keys, record.version, kek, random),
+    fp: keygripFingerprint(record.keys),
+    issued: String(highestKeyNumber(record.keys, record.issued ?? 0))
+  })
 }
 
-/** The id a rotation gives the key it mints: one past the highest `k<number>` in the array. Not `keys.length + 1`: retirement shortens the array and a repeated id makes two different key sets share a fingerprint. */
-function nextKeyId(keys: readonly KeygripKey[]): string {
-  const highest = keys.reduce((max, key) => Math.max(max, Number(/^k(\d+)$/.exec(key.id)?.[1] ?? 0)), 0)
-
-  return `k${String(highest + 1)}`
+// The id a rotation gives the key it mints: one past the highest number ever given. Not `keys.length + 1`: retirement
+// shortens the array, `undoKeygrip` lets the highest one be retired, and a repeated id makes two different key sets share a
+// fingerprint.
+function nextKeyId(keys: readonly KeygripKey[], issued: number): string {
+  return `k${String(highestKeyNumber(keys, issued) + 1)}`
 }
 
 /** A new signing key: 64 random bytes, base64, the id `id`. */
@@ -259,10 +302,16 @@ function isTailRetirable(keys: readonly KeygripKey[], now: Date): boolean {
  * age-gated.** A new signer is harmless at any cadence; what logs a remembered session out is dropping a key that still
  * verifies it. Retirement runs from the oldest end and stops at two survivors. ⚠️ **A full array of five keys none of which is
  * retirable is refused** (`KEYGRIP_ROTATE_CAP`): the alternative is logging out whoever is rotating because something is wrong.
- * `now` is a parameter, so the boundary is testable without moving a clock.
+ * `now` is a parameter, so the boundary is testable without moving a clock. `issued` is the highest number a key id ever had,
+ * when keys that had it are no longer in the set.
  */
-export function rotateKeygripKeys(keys: readonly KeygripKey[], now: Date, random: RandomBytes = randomBytes): KeygripKey[] {
-  const next = [mintKeygripKey(nextKeyId(keys), now, random), ...keys]
+export function rotateKeygripKeys(
+  keys: readonly KeygripKey[],
+  now: Date,
+  random: RandomBytes = randomBytes,
+  issued = 0
+): KeygripKey[] {
+  const next = [mintKeygripKey(nextKeyId(keys, issued), now, random), ...keys]
 
   // The floor is `>` and never `>=`, and the difference is unobservable: at two entries the tail's demoting key is the one this
   // call has just minted (`createdAt === now`), so the age test is false whatever the first one says.
@@ -291,17 +340,65 @@ export function retireKeygripKey(keys: readonly KeygripKey[], id: string): Keygr
   return next
 }
 
-/** The record after a CLI wrote it: what the operator prints (the version and the fingerprint; never the keys). */
-async function writeNext(
-  store: KeygripWriteStore,
-  keys: KeygripKeys,
-  next: { keys: KeygripKey[]; version: number },
+/** How long the claim of a version lives when the command that took it never gives it back. */
+const CLAIM_SECONDS = 60
+
+/**
+ * Writes version `next.version` if the record is still at the one before it. ⚠️ **A compare-and-set with one command per key and no
+ * `MULTI` or Lua**: the version about to be written is claimed with a `SET NX` of its own, and only the holder of the claim
+ * writes it. The record is read again under the claim, so a command that read before another one wrote finds the version
+ * moved. Either way it answers `KEYGRIP_CONFLICT` and writes nothing. The one gap is a command stopped for more than
+ * `CLAIM_SECONDS` between that read and its write.
+ */
+async function commitKeygrip(
+  store: KeygripCasStore,
+  keys: KeygripWriteKeys,
+  next: KeygripRecordToWrite,
   kek: Buffer,
   random: RandomBytes
 ): Promise<KeygripRecord> {
-  await writeKeygrip(store, keys, next, kek, random)
+  const claim = keys.keygripClaim(next.version)
+  const claimed = await store.set(claim, '1', { condition: 'NX', expiration: { type: 'EX', value: CLAIM_SECONDS } })
 
-  return { ...next, fp: keygripFingerprint(next.keys) }
+  if (claimed === null) throw new KeygripError('KEYGRIP_CONFLICT')
+
+  try {
+    const current = await store.hGetAll(keys.keygrip())
+
+    // No record is version 0.
+    if (Number(current['version'] ?? 0) !== next.version - 1) throw new KeygripError('KEYGRIP_CONFLICT')
+
+    await writeKeygrip(store, keys, next, kek, random)
+  } finally {
+    // A claim left behind expires: losing it must not turn a write that succeeded into a failure.
+    await store.del(claim).catch(() => undefined)
+  }
+
+  return { version: next.version, fp: keygripFingerprint(next.keys), keys: [...next.keys] }
+}
+
+// Reads the record, asks `change` for the next key set and writes it as the next version under `writeKek`.
+async function changeKeygrip(
+  store: KeygripCasStore,
+  keys: KeygripWriteKeys,
+  { kek, writeKek = kek, random }: { kek: Buffer; writeKek?: Buffer; random: RandomBytes },
+  change: (current: KeygripKey[], issued: number) => readonly KeygripKey[]
+): Promise<KeygripRecord> {
+  const { record, fields } = await readStored(store, keys, kek)
+  const issued = highestKeyNumber(record.keys, Number(fields['issued'] ?? 0))
+  const next = { keys: change(record.keys, issued), version: record.version + 1, issued }
+
+  return commitKeygrip(store, keys, next, writeKek, random)
+}
+
+// The signer before the last rotation signs again, and the one that rotation minted stays behind it: a service may have signed
+// with it already. The returning signer is dated now, which is when the key it passes stopped signing.
+function bringBackSigner(keys: readonly KeygripKey[], now: Date): KeygripKey[] {
+  const [current, previous, ...rest] = keys
+
+  if (previous === undefined) throw new KeygripError('KEYGRIP_NOTHING_TO_UNDO')
+
+  return [{ ...previous, createdAt: now.toISOString() }, current as KeygripKey, ...rest]
 }
 
 /**
@@ -309,45 +406,244 @@ async function writeNext(
  * seeding twice would replace the signing keys of every live session.
  */
 export async function seedKeygrip(
-  store: KeygripReadStore & KeygripWriteStore,
-  keys: KeygripKeys,
+  store: KeygripCasStore,
+  keys: KeygripWriteKeys,
   kek: Buffer,
   now: Date = new Date(),
   random: RandomBytes = randomBytes
 ): Promise<KeygripRecord> {
   if ((await store.hGetAll(keys.keygrip()))['wrapped']) throw new KeygripError('KEYGRIP_RECORD_EXISTS')
 
-  return writeNext(store, keys, { keys: rotateKeygripKeys([], now, random), version: 1 }, kek, random)
+  return commitKeygrip(store, keys, { keys: rotateKeygripKeys([], now, random), version: 1 }, kek, random)
 }
 
-/** Rotates the stored record: reads it, mints a new signer, writes version + 1. Every service picks it up when it next reads the record (at boot). */
+/** Rotates the stored record: reads it, mints a new signer, writes version + 1. A service picks it up at boot, or by `watchKeygrip`. */
 export async function rotateKeygrip(
-  store: KeygripReadStore & KeygripWriteStore,
-  keys: KeygripKeys,
+  store: KeygripCasStore,
+  keys: KeygripWriteKeys,
   kek: Buffer,
   now: Date = new Date(),
   random: RandomBytes = randomBytes
 ): Promise<KeygripRecord> {
-  const current = await readKeygrip(store, keys, kek)
-
-  return writeNext(
-    store,
-    keys,
-    { keys: rotateKeygripKeys(current.keys, now, random), version: current.version + 1 },
-    kek,
-    random
-  )
+  return changeKeygrip(store, keys, { kek, random }, (current, issued) => rotateKeygripKeys(current, now, random, issued))
 }
 
 /** Retires one key of the stored record (`retireKeygripKey`): reads it, drops the key, writes version + 1. */
 export async function retireKeygrip(
-  store: KeygripReadStore & KeygripWriteStore,
-  keys: KeygripKeys,
+  store: KeygripCasStore,
+  keys: KeygripWriteKeys,
   kek: Buffer,
   id: string,
   random: RandomBytes = randomBytes
 ): Promise<KeygripRecord> {
-  const current = await readKeygrip(store, keys, kek)
+  return changeKeygrip(store, keys, { kek, random }, (current) => retireKeygripKey(current, id))
+}
 
-  return writeNext(store, keys, { keys: retireKeygripKey(current.keys, id), version: current.version + 1 }, kek, random)
+/**
+ * Undoes a rotation, as version + 1: the second key signs again and the first stays behind it, still verifying, so no cookie
+ * stops being accepted whatever order the services reload in. `retireKeygrip` drops it later. A second undo swaps back.
+ * Refuses (`KEYGRIP_NOTHING_TO_UNDO`) a set of one key. A key that was retired does not come back.
+ */
+export async function undoKeygrip(
+  store: KeygripCasStore,
+  keys: KeygripWriteKeys,
+  kek: Buffer,
+  now: Date = new Date(),
+  random: RandomBytes = randomBytes
+): Promise<KeygripRecord> {
+  return changeKeygrip(store, keys, { kek, random }, (current) => bringBackSigner(current, now))
+}
+
+/**
+ * Wraps the same key set under `newKek`, as version + 1. The keys do not change, so no session ends. ⚠️ A service still
+ * holding the old `KEYGRIP_KEK` keeps the keys it has and cannot read the record again: give every service the new one and
+ * restart it.
+ */
+export async function rewrapKeygrip(
+  store: KeygripCasStore,
+  keys: KeygripWriteKeys,
+  kek: Buffer,
+  newKek: Buffer,
+  random: RandomBytes = randomBytes
+): Promise<KeygripRecord> {
+  return changeKeygrip(store, keys, { kek, writeKek: newKek, random }, (current) => current)
+}
+
+/**
+ * The array a service hands to `Keygrip`: `keys` as they are, except that a signer newer than `delayMs` changes places with
+ * the key behind it. Services poll at different moments, so a new key verifies everywhere before any of them signs with it.
+ * Call it on every `onChange` and again once the delay has passed.
+ */
+export function keygripSigningOrder(
+  keys: readonly KeygripKey[],
+  now: Date,
+  delayMs: number = KEYGRIP_SIGN_DELAY_MS
+): KeygripKey[] {
+  const [signer, previous, ...rest] = keys
+
+  if (previous === undefined || now.getTime() - Date.parse((signer as KeygripKey).createdAt) >= delayMs) return [...keys]
+
+  return [previous, signer as KeygripKey, ...rest]
+}
+
+/** The commands a watch takes: the record is read, and the holder is written, kept alive and removed. */
+export interface KeygripWatchStore extends KeygripReadStore {
+  hSet(key: string, value: Record<string, string>): Promise<unknown>
+  hDel(key: string, field: string): Promise<unknown>
+  expire(key: string, seconds: number): Promise<unknown>
+}
+
+export interface KeygripWatchOptions {
+  client: KeygripWatchStore
+  keys: KeygripWatchKeys
+  kek: Buffer
+  /** The name of the service, as `listKeygripHolders` gives it back. */
+  service: string
+  intervalMs: number
+  /** Gets every key set this watch has not handed over yet. A throw leaves it to the next poll. */
+  onChange: (change: { version: number; keys: KeygripKey[] }) => void | Promise<void>
+  /** Gets every failure of a poll; the last good keys stay in force. */
+  onError: (error: unknown) => void
+  /** The version the service read at boot. Absent, the first poll calls `onChange`. */
+  version?: number
+  /** What tells two processes of one service apart; a random UUID by default. */
+  instance?: string
+  now?: () => Date
+}
+
+export interface KeygripWatcher {
+  /** Ends the polling and removes this process from the holders. */
+  stop(): Promise<void>
+}
+
+/** One watching process and the version it signs with. */
+export interface KeygripHolder {
+  service: string
+  instance: string
+  version: number
+  /** ISO-8601: when it last said so. */
+  seenAt: string
+}
+
+/** A holder that stops writing is forgotten after three polls, and never sooner than this. */
+const HOLDER_MIN_SECONDS = 60
+
+// The holder a field of the hash names, or `undefined` once it expired or when it is not one.
+function liveHolder(text: string, now: Date): KeygripHolder | undefined {
+  try {
+    const { service, instance, version, seenAt, expiresAt } = JSON.parse(text) as KeygripHolder & { expiresAt: string }
+
+    if (Date.parse(expiresAt) > now.getTime()) return { service, instance, version, seenAt }
+  } catch {
+    // Text the watch did not write names nobody.
+  }
+
+  return undefined
+}
+
+/**
+ * Polls the record, at once and then every `intervalMs` after the last poll ended: hands a new version to `onChange`, and
+ * records `{ service, version }` in the holders hash, which expires when every watcher has stopped. An error keeps the keys
+ * already handed over. The timer does not keep the process alive.
+ */
+export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
+  const { client, keys, kek, service, intervalMs, onChange, onError } = options
+  const { instance = randomUUID(), now = () => new Date() } = options
+
+  if (service === '') throw new SessionInputError('A Keygrip watch needs the name of its service')
+
+  if (!Number.isInteger(intervalMs) || intervalMs < 1) {
+    throw new SessionInputError('A Keygrip watch polls every whole number of milliseconds, at least 1')
+  }
+
+  const holders = keys.keygripHolders()
+  const field = JSON.stringify([service, instance])
+  const ttlSeconds = Math.max(HOLDER_MIN_SECONDS, Math.ceil((intervalMs * 3) / 1000))
+  let version = options.version
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
+  let pruned = false
+
+  const report = (error: unknown): void => {
+    try {
+      onError(error)
+    } catch {
+      // The watch goes on: a broken logger must not leave the service on old keys.
+    }
+  }
+
+  const reload = async (): Promise<void> => {
+    const record = await readKeygrip(client, keys, kek)
+
+    if (record.version === version) return
+
+    await onChange({ version: record.version, keys: record.keys })
+    version = record.version
+  }
+
+  // A process that was killed leaves its field, and the others keep the hash alive: each new watch clears the dead ones, once.
+  const prune = async (): Promise<void> => {
+    const fields = await client.hGetAll(holders)
+
+    for (const [name, text] of Object.entries(fields)) {
+      if (liveHolder(text, now()) === undefined) await client.hDel(holders, name)
+    }
+
+    pruned = true
+  }
+
+  const hold = async (): Promise<void> => {
+    if (!pruned) await prune()
+
+    // Nothing read yet: there is no version to claim.
+    if (version === undefined) return
+
+    const seen = now()
+    const holder = {
+      service,
+      instance,
+      version,
+      seenAt: seen.toISOString(),
+      expiresAt: new Date(seen.getTime() + ttlSeconds * 1000).toISOString()
+    }
+
+    await client.hSet(holders, { [field]: JSON.stringify(holder) })
+    await client.expire(holders, ttlSeconds)
+  }
+
+  const poll = async (): Promise<void> => {
+    await reload().catch(report)
+    await hold().catch(report)
+
+    if (stopped) return
+
+    timer = setTimeout(() => {
+      running = poll()
+    }, intervalMs)
+    timer.unref()
+  }
+
+  let running = poll()
+
+  return {
+    stop: async () => {
+      stopped = true
+      clearTimeout(timer)
+      await running
+      await client.hDel(holders, field).catch(report)
+    }
+  }
+}
+
+/** The watching processes that spoke lately, by service and then instance. */
+export async function listKeygripHolders(
+  store: KeygripReadStore,
+  keys: Pick<Keyspace, 'keygripHolders'>,
+  now: Date = new Date()
+): Promise<KeygripHolder[]> {
+  const fields = await store.hGetAll(keys.keygripHolders())
+
+  return Object.values(fields)
+    .flatMap((text) => liveHolder(text, now) ?? [])
+    .sort((a, b) => a.service.localeCompare(b.service) || a.instance.localeCompare(b.instance))
 }

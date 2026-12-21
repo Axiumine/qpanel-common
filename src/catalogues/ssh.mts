@@ -7,7 +7,7 @@
  */
 
 /** The methods of a login step, spelled as sshd's `AuthenticationMethods` spells them. */
-export const SSH_AUTH_METHODS = ['publickey', 'password', 'keyboard-interactive'] as const
+export const SSH_AUTH_METHODS = ['publickey', 'password', 'keyboard-interactive', 'gssapi-with-mic', 'hostbased'] as const
 
 export type SshAuthMethod = (typeof SSH_AUTH_METHODS)[number]
 
@@ -15,7 +15,9 @@ export type SshAuthMethod = (typeof SSH_AUTH_METHODS)[number]
 export const SSH_AUTH_METHOD_LABELS: Readonly<Record<SshAuthMethod, string>> = {
   publickey: 'Public key',
   password: 'Password',
-  'keyboard-interactive': 'One-time code'
+  'keyboard-interactive': 'One-time code',
+  'gssapi-with-mic': 'Kerberos (GSSAPI)',
+  hostbased: 'Host-based'
 }
 
 /** The most alternative ways to log in one user can have. */

@@ -64,6 +64,11 @@ export const SSH_KEY_KINDS = ['key', 'security_key', 'certificate'] as const
 
 export type SshKeyKind = (typeof SSH_KEY_KINDS)[number]
 
+/** The values of the `qpanel.service_credential_kind` enum: what a stored login of a service is for. */
+export const SERVICE_CREDENTIAL_KINDS = ['control_panel', 'sftp', 'ftp', 'api_key', 'other'] as const
+
+export type ServiceCredentialKind = (typeof SERVICE_CREDENTIAL_KINDS)[number]
+
 /** `jsonb NOT NULL DEFAULT '{}'`: an object when read, JSON text when written, optional on insert. */
 type JsonObjectColumn = ColumnType<Record<string, unknown>, string | undefined, string>
 
@@ -265,6 +270,84 @@ export interface SshAccessTable {
   updatedAt: Timestamp
 }
 
+/** Another address of a server's SSH daemon. `SshAccessTable.host` stays the main one. */
+export interface SshAddressTable {
+  id: Id
+  idServer: string
+  /** The address's place among its server's, `0` to `7`. Unique within its server, checked at the end of the transaction. */
+  position: number
+  /** Unique within its server. */
+  label: string
+  /** A DNS name, an IPv4 address or an IPv6 address, bare. */
+  host: string
+  port: Generated<number>
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** A host key a server answers with. A server has any number of them, none twice. */
+export interface SshHostKeyTable {
+  id: Id
+  idServer: string
+  /** One line, `<type> <base64>`, without a comment. */
+  publicKey: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** A key shared by many SSH users. Its columns mean what `SshKeyTable`'s do. */
+export interface SshIdentityTable {
+  id: Id
+  /** Unique. */
+  label: string
+  kind: SshKeyKind
+  publicKey: string | null
+  certificate: string | null
+  location: string | null
+  idPrivateKeySecret: string | null
+  idPassphraseSecret: string | null
+  idPinSecret: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** Which SSH users hold which shared keys: one row per pair, no `id`. */
+export interface SshUserIdentityTable {
+  idSshUser: string
+  idSshIdentity: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** A login of a service: its control panel, its FTP or SFTP account, an API key. */
+export interface ServiceCredentialTable {
+  id: Id
+  idService: string
+  kind: ServiceCredentialKind
+  /** Unique within its service. */
+  label: string
+  url: string | null
+  username: string | null
+  /** The password or the key: a `secret` row of this credential alone, deleted with it. */
+  idSecret: string
+  notes: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** A reminder of a domain's expiry that was mailed: one row per domain, expiry date and threshold. */
+export interface DomainReminderTable {
+  id: Id
+  idDomain: string
+  /** A calendar date, `YYYY-MM-DD`: the expiry the reminder was about. */
+  expiresOn: string
+  /** The threshold it was sent for, over 0. */
+  daysBefore: number
+  sentAt: Timestamp
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 /** An account that logs in to a server over SSH. A server has any number of them. */
 export interface SshUserTable {
   id: Id
@@ -408,6 +491,12 @@ export interface Database {
   sshUser: SshUserTable
   sshLogin: SshLoginTable
   sshKey: SshKeyTable
+  sshAddress: SshAddressTable
+  sshHostKey: SshHostKeyTable
+  sshIdentity: SshIdentityTable
+  sshUserIdentity: SshUserIdentityTable
+  serviceCredential: ServiceCredentialTable
+  domainReminder: DomainReminderTable
   dbInstance: DbInstanceTable
   dbInstanceNode: DbInstanceNodeTable
   dbAccount: DbAccountTable

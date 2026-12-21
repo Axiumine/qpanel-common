@@ -20,18 +20,21 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 
 | Import | What |
 |---|---|
+| `@axiumine/qpanel-common/audit/writeAuditEvent` | `writeAuditEvent(db, event)`: one row of `audit_event`; `AuditEvent<TAction>` takes the service's own list of actions |
+| `@axiumine/qpanel-common/http/client` | `describeClient(ip, userAgent)` and `normalizeIp`: the caller as the audit trail and the rate limits want it; `USER_AGENT_MAX_LENGTH` |
+| `@axiumine/qpanel-common/catalogues/italian` | `isValidPartitaIva`, `isValidCodiceFiscale`, `isValidSdiCode`: shape, check digit and check character; browser-safe |
 | `@axiumine/qpanel-common/auth/credentials` | `normalizeEmail`, `checkPassword` and the numbers of the password policy, the one copy the services and the SPA share; browser-safe |
 | `@axiumine/qpanel-common/config/infisical` | `loadInfisicalSecrets`: a program's secrets from a self-hosted Infisical, read when it starts |
 | `@axiumine/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
 | `@axiumine/qpanel-common/catalogues/ssh` | the SSH login methods, user names and knock ports, their caps and checks (ADR-039); browser-safe |
-| `@axiumine/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in, the `~/.ssh/config` block; no secret; browser-safe |
+| `@axiumine/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in and per other address, the `~/.ssh/config` block; `knownHostsLines`; no secret; browser-safe |
 | `@axiumine/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
 | `@axiumine/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
-| `@axiumine/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the four enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
+| `@axiumine/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
 | `@axiumine/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@axiumine/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@axiumine/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
-| `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`), `withholdText` (no error text leaves the process) and `scrubSentryEvent`: error reporting with the secrets taken out |
+| `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`), `withholdText` (no error text leaves the process), `withoutSessionIntegrations` and `scrubSentryEvent`: error reporting with the secrets taken out |
 | `@axiumine/qpanel-common/session/keyspace` | `createKeyspace(REDIS_KEY, sessions)`: every Redis key the services touch, and the signer or verifier of the session hashes; `assertRedisPrefix` |
 | `@axiumine/qpanel-common/session/passwordCheck` | `stampPasswordCheck` and `hasRecentPasswordCheck`: whether the password was typed in the last ten minutes (a `revealSecret` asks for it; Phase 21) |
 | `@axiumine/qpanel-common/session/sessionSignature` | `createSessionSigner(signingKey)` (writes and reads sessions: from `SESSION_SIGNING_KEY`), `createSessionVerifier(verifyKey)` (only reads: from the public `SESSION_VERIFY_KEY`), `sessionVerifyKeyOf(signingKey)` |
@@ -40,7 +43,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
 | `@axiumine/qpanel-common/session/rateLimit` | `RATE_LIMITS`, `assertUnderRateLimit` (counts, then refuses), `assertBelowRateLimit` and `recordRateLimitHit` (the pair that counts only what failed), `clearRateLimit`, `pairIdentity` and `networkIdentity` |
 | `@axiumine/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
-| `@axiumine/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire; `KEYGRIP_ALGORITHM` |
+| `@axiumine/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire, undo, rewrap, watch and list who holds which; `keygripSigningOrder`; `KEYGRIP_ALGORITHM` |
 | `@axiumine/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
 
 ## Database
@@ -189,9 +192,37 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
 - **Keygrip keys** (`session/keygrip`): the array of cookie-signing keys lives wrapped (AES-256-GCM, the version as AAD) under the
   `KEYGRIP_KEK` of each service. `KEYGRIP_ALGORITHM` (`'sha512'`) is the algorithm every service signs and verifies the cookie with
   (`new Keygrip(keys, KEYGRIP_ALGORITHM)`): a name, so this package does not depend on `keygrip`. `readKek(value)`, `readKeygrip`,
-  `seedKeygrip`, `rotateKeygrip`, `retireKeygrip`;
-  `assertRedisNamespace` refuses to boot a service whose `REDIS_KEY` names a namespace nobody seeded. There is no compare-and-set
-  and no live reload yet: a rotation takes effect when each service next reads the record (a restart).
+  `seedKeygrip`, `rotateKeygrip`, `retireKeygrip`, `undoKeygrip`, `rewrapKeygrip`;
+  `assertRedisNamespace` refuses to boot a service whose `REDIS_KEY` names a namespace nobody seeded.
+
+#### Changing the key set
+
+`seedKeygrip`, `rotateKeygrip`, `retireKeygrip`, `undoKeygrip` and `rewrapKeygrip` are each a compare-and-set on `version`: the
+version to be written is claimed with `SET NX` on a key of its own (60 s), the record is read again under the claim, then written
+in one `HSET`. A command that lost answers `KeygripError('KEYGRIP_CONFLICT')` and writes nothing. `writeKeygrip` has no guard.
+
+- `undoKeygrip`: the signer before the last rotation signs again, and the newer key stays behind it, verifying. Calling it again
+  swaps back. A retired key does not come back.
+- `rewrapKeygrip(store, keys, kek, newKek)`: the same keys under a new `KEYGRIP_KEK`. Restart every service with the new one.
+
+#### Reloading in a running service
+
+```ts
+import { KEYGRIP_POLL_MS, keygripSigningOrder, watchKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+
+const watcher = watchKeygrip({
+  client: redis, keys, kek, service: 'public', intervalMs: KEYGRIP_POLL_MS, version: bootRecord.version,
+  onChange: ({ keys: set }) => useKeys(keygripSigningOrder(set, new Date())),
+  onError: report
+})
+// at shutdown
+await watcher.stop()
+```
+
+Services poll at different moments, so a signer hands `Keygrip` the order `keygripSigningOrder` answers: a new key verifies for
+`KEYGRIP_SIGN_DELAY_MS` (60 s) before anything is signed with it. Apply it at boot, on every change, and once more when the
+delay has passed. A failed poll keeps the last good keys. `listKeygripHolders(store, keys)` names the version each watching
+process holds; a process that stops speaking is dropped after three polls, and never sooner than a minute.
 
 ### Cluster safety
 
@@ -214,7 +245,9 @@ move together with another is written `<REDIS_KEY>{<group>}:<rest>` and goes in 
 | `<P>rl:<bucket>:<d(identity)>` | string | a rate-limit counter | the bucket's window |
 | `<P>setup-token` | string | the SHA-256 of the first-run setup token | 7 days |
 | `<P>email-change:<d(token)>` | string | JSON: `newEmail`, `oldEmail`, `passwordChangedAt`, `adminUpdatedAt` (ISO 8601) | 24 h |
-| `<P>keygrip` | hash | `version`, `wrapped` (base64 of `iv ‖ tag ‖ ciphertext`), `fp` (12 hex of the SHA-256 of the key ids) | **none** |
+| `<P>keygrip` | hash | `version`, `wrapped` (base64 of `iv ‖ tag ‖ ciphertext`), `fp` (12 hex of the SHA-256 of the key ids), `issued` (the highest key number) | **none** |
+| `<P>keygrip-claim:<version>` | string | held by the command that writes that version | 60 s |
+| `<P>keygrip-holders` | hash | field `["<service>","<instance>"]` = JSON: the version it holds, when it said so and until when that stands | 60 s or three polls |
 
 Integration tests add `test:<run id>:` after `<P>` (`qpanel_dev:test:<run id>:`), and the helpers refuse any other shape.
 
@@ -286,6 +319,8 @@ if (options !== undefined) Sentry.init(options)
   private CA: `NODE_EXTRA_CA_CERTS`), `environment` `unknown` when none is given.
 - `withholdText(event)` runs first on every error event: the message of each exception becomes `[Filtered]` and the message, log entry,
   extra data, breadcrumbs, request and user go (parent ADR-028). The class and the stack frames stay.
+- `httpIntegration` is told `trackIncomingRequestsAsSessions: false`. The process's own session is a default integration of the
+  SDK: take it out with `integrations: (defaults) => [...withoutSessionIntegrations(defaults), ...options.integrations]`.
 - `scrubSentryEvent(event)` is wired as `beforeSend` and `beforeSendTransaction`. It answers a **copy**, never changing its
   argument, or `null`, which makes the SDK drop the event, if anything throws while it reads it.
 - **Keys removed, at any depth**, compared lower-case and without `-` and `_`: whole names (`request`, `user`, `headers`,
@@ -436,20 +471,28 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
 ## SSH access
 
 ```ts
-import { buildSshOutputs } from '@axiumine/qpanel-common/connection/ssh'
+import { buildSshOutputs, knownHostsLines } from '@axiumine/qpanel-common/connection/ssh'
 
-const outputs = buildSshOutputs({ target, logins: [['publickey', 'password'], ['password']], jumps })
+const outputs = buildSshOutputs({ target, logins: [['publickey', 'password'], ['password']], jumps, addresses })
+const lines = knownHostsLines({ hosts: [{ host: 'web1.example.net', port: 2200 }], publicKeys: ['ssh-ed25519 AAAA…'] })
 ```
 
 `target` and each of `jumps` (the one reached directly first) describe one host: `name`, `host`, `port`, `username`,
 `keyLocations` (the private key files on the machine that connects), `knockSequence`, `knockCloseSequence` and
-`knockDelayMs`. `logins` are the target user's ways to log in, each its methods in order; any one way is enough.
+`knockDelayMs`, and optionally `identityLocations` (the shared keys the user holds, tried after the user's own). `addresses`
+(optional) are the target's other addresses, each `label`, `host`, `port`. `logins` are the target user's ways to log in, each
+its methods in order; any one way is enough.
 
 | Id | What |
 |---|---|
 | `ssh.knock.<hop>`, `ssh.knockClose.<hop>` | the `knock` command of a host that has one; a later hop is knocked from the one before |
 | `ssh.command.<way>` | `ssh` for one way to log in, through `-J`, with the first host's knock before it |
-| `ssh.config` | the `~/.ssh/config` block of the route; the first host's knock runs from a `Match exec` line |
+| `ssh.address.<n>` | `ssh` to one of the target's other addresses, with the first way to log in |
+| `ssh.config` | the `~/.ssh/config` block of the route, and one more block per other address; a knock of the host reached directly runs from a `Match exec` line |
+
+`gssapi-with-mic` and `hostbased` add the option that turns them on. Host-based login also needs `EnableSSHKeysign yes` in
+`/etc/ssh/ssh_config`, which no command or user config can set: the label and the block say so. `knownHostsLines` answers one
+line per host key with every address, `[host]:port` when the port is not 22.
 
 ⚠️ No output holds a secret: a password, a passphrase and a one-time code are typed at the prompt. Input a command
 cannot carry throws `ConnectionInputError` with a fixed message. `catalogues/ssh` holds the rules the resource service

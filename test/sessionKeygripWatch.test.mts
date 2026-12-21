@@ -1,0 +1,339 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { SessionInputError } from '../src/session/errors.mts'
+import {
+  type KeygripHolder,
+  type KeygripKey,
+  type KeygripWatcher,
+  type KeygripWatchOptions,
+  listKeygripHolders,
+  rotateKeygrip,
+  seedKeygrip,
+  watchKeygrip
+} from '../src/session/keygrip.mts'
+import { createKeyspace } from '../src/session/keyspace.mts'
+import { FakeRedis } from './support/fakeRedis.mts'
+
+const keys = createKeyspace('qpanel_dev:')
+const HOLDERS = 'qpanel_dev:keygrip-holders'
+const KEK = Buffer.alloc(32, 0x42)
+const NOW = new Date('2026-06-15T12:00:00.000Z')
+const INTERVAL = 10_000
+
+let fake: FakeRedis
+let changes: { version: number; keys: KeygripKey[] }[]
+let errors: unknown[]
+let watchers: KeygripWatcher[]
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  fake = new FakeRedis()
+  fake.now = NOW.getTime()
+  changes = []
+  errors = []
+  watchers = []
+  await seedKeygrip(fake, keys, KEK, NOW)
+  fake.calls = []
+})
+
+afterEach(async () => {
+  await Promise.all(watchers.map((watcher) => watcher.stop()))
+  vi.useRealTimers()
+})
+
+function watch(overrides: Partial<KeygripWatchOptions> = {}): KeygripWatcher {
+  const watcher = watchKeygrip({
+    client: fake,
+    keys,
+    kek: KEK,
+    service: 'resource',
+    instance: 'one',
+    intervalMs: INTERVAL,
+    onChange: (change) => {
+      changes.push(change)
+    },
+    onError: (error) => {
+      errors.push(error)
+    },
+    now: () => new Date(fake.now),
+    ...overrides
+  })
+
+  watchers.push(watcher)
+
+  return watcher
+}
+
+/** Lets the poll that is due, and every one due in `milliseconds`, run to its end. */
+async function pass(milliseconds = 0): Promise<void> {
+  fake.advance(milliseconds)
+  await vi.advanceTimersByTimeAsync(milliseconds)
+}
+
+const holder = (name = 'resource', instance = 'one'): Record<string, unknown> | undefined => {
+  const text = fake.hash(HOLDERS)?.[JSON.stringify([name, instance])]
+
+  return text === undefined ? undefined : (JSON.parse(text) as Record<string, unknown>)
+}
+
+const reads = (): number => fake.calls.filter(([command, key]) => command === 'hGetAll' && key === keys.keygrip()).length
+
+describe('watchKeygrip', () => {
+  it('hands over the set at once when it was told no version, and records who holds it', async () => {
+    watch()
+    await pass()
+
+    expect(changes.map(({ version }) => version)).toEqual([1])
+    expect(changes[0]?.keys.map((key) => key.id)).toEqual(['k1'])
+    expect(holder()).toEqual({
+      service: 'resource',
+      instance: 'one',
+      version: 1,
+      seenAt: NOW.toISOString(),
+      expiresAt: new Date(NOW.getTime() + 60_000).toISOString()
+    })
+    expect(fake.ttlOf(HOLDERS)).toBe(60)
+    expect(errors).toEqual([])
+  })
+
+  it('hands over nothing while the version is the one it was told', async () => {
+    watch({ version: 1 })
+    await pass()
+    await pass(INTERVAL)
+
+    expect(changes).toEqual([])
+    expect(holder()?.['version']).toBe(1)
+  })
+
+  it('hands over a rotation at the next poll, once', async () => {
+    watch({ version: 1 })
+    await pass()
+
+    const rotated = await rotateKeygrip(fake, keys, KEK, NOW)
+
+    await pass(INTERVAL - 1)
+    expect(changes).toEqual([])
+    await pass(1)
+    await pass(INTERVAL)
+
+    expect(changes).toEqual([{ version: 2, keys: rotated.keys }])
+    expect(holder()?.['version']).toBe(2)
+    expect(holder()?.['seenAt']).toBe(new Date(NOW.getTime() + 2 * INTERVAL).toISOString())
+  })
+
+  it('keeps the last good keys through an error, reports it and goes on polling', async () => {
+    watch()
+    await pass()
+
+    const record = fake.hash(keys.keygrip()) as Record<string, string>
+
+    fake.seedHash(keys.keygrip(), { ...record, version: '9' })
+    await pass(INTERVAL)
+
+    expect(errors).toHaveLength(1)
+    expect(changes).toHaveLength(1)
+    expect(holder()?.['version']).toBe(1)
+
+    await rotateKeygrip(fake, keys, KEK, NOW).catch(() => undefined)
+    fake.seedHash(keys.keygrip(), record)
+    await rotateKeygrip(fake, keys, KEK, NOW)
+    await pass(INTERVAL)
+
+    expect(changes.map(({ version }) => version)).toEqual([1, 2])
+  })
+
+  it('records no holder while it has read nothing', async () => {
+    fake = new FakeRedis()
+    watch()
+    await pass()
+
+    expect(errors).toHaveLength(1)
+    expect(fake.hash(HOLDERS)).toBeUndefined()
+  })
+
+  it('tries a change again when the service could not take it', async () => {
+    let refusals = 1
+
+    watch({
+      onChange: (change) => {
+        if (refusals-- > 0) throw new Error('not now')
+        changes.push(change)
+      }
+    })
+    await pass()
+
+    expect(changes).toEqual([])
+    expect(errors).toEqual([new Error('not now')])
+    expect(holder()).toBeUndefined()
+
+    await pass(INTERVAL)
+
+    expect(changes.map(({ version }) => version)).toEqual([1])
+  })
+
+  it('goes on when the error handler itself throws', async () => {
+    watch({
+      onError: () => {
+        throw new Error('broken logger')
+      }
+    })
+    fake.failOn('hGetAll')
+    await pass()
+    await pass(INTERVAL)
+
+    expect(changes.map(({ version }) => version)).toEqual([1])
+  })
+
+  it('reports a holder it could not write', async () => {
+    fake.failOn('hSet')
+    watch()
+    await pass()
+
+    expect(errors).toEqual([new Error('injected failure')])
+    expect(changes).toHaveLength(1)
+  })
+
+  it('keeps a holder for three polls when that is over a minute', async () => {
+    watch({ intervalMs: 30_500 })
+    await pass()
+
+    expect(fake.ttlOf(HOLDERS)).toBe(92)
+    expect(holder()?.['expiresAt']).toBe(new Date(NOW.getTime() + 92_000).toISOString())
+  })
+
+  it('clears the fields of dead processes at its first poll, and no later one', async () => {
+    const dead = JSON.stringify({ service: 'public', instance: 'gone', version: 1, expiresAt: NOW.toISOString() })
+    const live = JSON.stringify({ expiresAt: new Date(NOW.getTime() + 500_000).toISOString() })
+
+    fake.seedHash(HOLDERS, { dead, live, junk: 'not json' })
+    watch()
+    await pass()
+
+    expect(Object.keys(fake.hash(HOLDERS) ?? {}).sort()).toEqual(['["resource","one"]', 'live'])
+
+    fake.addField(HOLDERS, 'late', dead)
+    await pass(INTERVAL)
+
+    expect(fake.hash(HOLDERS)?.['late']).toBe(dead)
+  })
+
+  it('clears them at the next poll when the first one could not', async () => {
+    fake.seedHash(HOLDERS, { junk: 'not json' })
+    fake.failOn('hDel')
+    watch()
+    await pass()
+    await pass(INTERVAL)
+
+    expect(fake.hash(HOLDERS)?.['junk']).toBeUndefined()
+  })
+
+  it('tells two processes apart by itself and dates them with the system clock by default', async () => {
+    watch({ instance: undefined as never, now: undefined as never })
+    watch({ instance: undefined as never, now: undefined as never })
+    await pass()
+
+    const fields = Object.values(fake.hash(HOLDERS) ?? {}).map((text) => JSON.parse(text) as KeygripHolder)
+
+    expect(new Set(fields.map((field) => field.instance)).size).toBe(2)
+    expect(fields[0]?.instance).toMatch(/^[0-9a-f-]{36}$/)
+    expect(fields[0]?.seenAt).toBe(new Date(Date.now()).toISOString())
+  })
+
+  it('stops polling and leaves the holders', async () => {
+    const watcher = watch()
+
+    await pass()
+    await watcher.stop()
+
+    const before = reads()
+
+    await pass(INTERVAL * 3)
+
+    expect(reads()).toBe(before)
+    expect(holder()).toBeUndefined()
+  })
+
+  it('waits for the poll in flight before leaving, and starts no other', async () => {
+    let release = (): void => undefined
+    const watcher = watch({
+      onChange: () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        })
+    })
+
+    await pass()
+
+    let stopped = false
+    const stopping = watcher.stop().then(() => {
+      stopped = true
+    })
+
+    await pass()
+    expect(stopped).toBe(false)
+
+    release()
+    await stopping
+    await pass(INTERVAL * 3)
+
+    expect(reads()).toBe(1)
+    expect(holder()).toBeUndefined()
+  })
+
+  it('reports a holder it could not remove, and stops all the same', async () => {
+    const watcher = watch()
+
+    await pass()
+    fake.failOn('hDel')
+
+    await expect(watcher.stop()).resolves.toBeUndefined()
+    expect(errors).toEqual([new Error('injected failure')])
+  })
+
+  it.each([
+    ['no service name', { service: '' }, 'A Keygrip watch needs the name of its service'],
+    ['an interval of 0', { intervalMs: 0 }, 'A Keygrip watch polls every whole number of milliseconds, at least 1'],
+    ['half a millisecond', { intervalMs: 1.5 }, 'A Keygrip watch polls every whole number of milliseconds, at least 1']
+  ])('refuses %s', (_label, overrides, message) => {
+    expect(() => watch(overrides)).toThrow(new SessionInputError(message))
+  })
+
+  it('takes an interval of one millisecond', async () => {
+    watch({ intervalMs: 1 })
+    await pass()
+
+    expect(changes).toHaveLength(1)
+  })
+})
+
+describe('listKeygripHolders', () => {
+  const later = (ms: number): string => new Date(NOW.getTime() + ms).toISOString()
+  const field = (service: string, instance: string, expiresAt = later(1)): string =>
+    JSON.stringify({ service, instance, version: 3, seenAt: NOW.toISOString(), expiresAt })
+
+  it('lists the live ones by service then instance, without their expiry', async () => {
+    fake.seedHash(HOLDERS, {
+      a: field('resource', 'b'),
+      b: field('public', 'z'),
+      c: field('resource', 'a'),
+      d: field('public', 'expired', NOW.toISOString()),
+      e: 'not json',
+      f: 'null',
+      g: '{}'
+    })
+
+    expect(await listKeygripHolders(fake, keys, NOW)).toEqual([
+      { service: 'public', instance: 'z', version: 3, seenAt: NOW.toISOString() },
+      { service: 'resource', instance: 'a', version: 3, seenAt: NOW.toISOString() },
+      { service: 'resource', instance: 'b', version: 3, seenAt: NOW.toISOString() }
+    ])
+  })
+
+  it('is empty without a watcher, and reads the clock by default', async () => {
+    expect(await listKeygripHolders(fake, keys)).toEqual([])
+
+    fake.seedHash(HOLDERS, { a: field('public', 'a', new Date(Date.now() + 60_000).toISOString()) })
+
+    expect(await listKeygripHolders(fake, keys)).toHaveLength(1)
+  })
+})

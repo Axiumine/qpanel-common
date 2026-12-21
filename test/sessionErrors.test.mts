@@ -77,7 +77,9 @@ describe('KeygripError', () => {
     ['KEYGRIP_KEK_MISMATCH', /KEYGRIP_KEK is not base64 of 32 bytes/],
     ['KEYGRIP_ROTATE_CAP', /key set is full/],
     ['KEYGRIP_RETIRE_CURRENT', /cannot be retired on its own/],
-    ['KEYGRIP_RETIRE_UNKNOWN', /No key in the current set/]
+    ['KEYGRIP_RETIRE_UNKNOWN', /No key in the current set/],
+    ['KEYGRIP_CONFLICT', /Another command is changing the Keygrip key set/],
+    ['KEYGRIP_NOTHING_TO_UNDO', /holds a single key/]
   ]
 
   it.each(expectations)('%s has its own fixed message', (code, pattern) => {
@@ -90,8 +92,8 @@ describe('KeygripError', () => {
     expect(error.message).toBe(KEYGRIP_ERROR_MESSAGES[code])
   })
 
-  it('has exactly six codes, each with a distinct message', () => {
-    expect(Object.keys(KEYGRIP_ERROR_MESSAGES)).toHaveLength(6)
-    expect(new Set(Object.values(KEYGRIP_ERROR_MESSAGES)).size).toBe(6)
+  it('has exactly eight codes, each with a distinct message', () => {
+    expect(Object.keys(KEYGRIP_ERROR_MESSAGES)).toHaveLength(8)
+    expect(new Set(Object.values(KEYGRIP_ERROR_MESSAGES)).size).toBe(8)
   })
 })

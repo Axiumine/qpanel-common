@@ -10,17 +10,22 @@ import {
   KEYGRIP_KEK_BYTES,
   KEYGRIP_KEY_BYTES,
   KEYGRIP_MAX_KEYS,
+  KEYGRIP_POLL_MS,
+  KEYGRIP_SIGN_DELAY_MS,
   KEYGRIP_TAG_BYTES,
   keygripFingerprint,
   type KeygripKey,
+  keygripSigningOrder,
   mintKeygripKey,
   readKek,
   readKeygrip,
   retireKeygrip,
   retireKeygripKey,
+  rewrapKeygrip,
   rotateKeygrip,
   rotateKeygripKeys,
   seedKeygrip,
+  undoKeygrip,
   unwrapKeygripKeys,
   wrapKeygripKeys,
   writeKeygrip
@@ -306,7 +311,8 @@ describe('writeKeygrip / readKeygrip', () => {
     expect(fake.calls).toHaveLength(1)
     expect(fake.calls[0]?.[0]).toBe('hSet')
     expect(fake.calls[0]?.[1]).toBe('qpanel_dev:keygrip')
-    expect(Object.keys(stored ?? {}).sort()).toEqual(['fp', 'version', 'wrapped'])
+    expect(Object.keys(stored ?? {}).sort()).toEqual(['fp', 'issued', 'version', 'wrapped'])
+    expect(stored?.['issued']).toBe('2')
     expect(stored?.['version']).toBe('4')
     expect(stored?.['fp']).toBe(keygripFingerprint(set))
     expect(unwrapKeygripKeys(stored?.['wrapped'] ?? '', 4, KEK)).toEqual(set)
@@ -476,6 +482,233 @@ describe('seedKeygrip / rotateKeygrip / retireKeygrip', () => {
     await seedKeygrip(fake, keys, KEK, NOW)
 
     await expectKeygripRejection(rotateKeygrip(fake, keys, OTHER_KEK), 'KEYGRIP_KEK_MISMATCH')
+  })
+})
+
+describe('the compare-and-set of a change', () => {
+  const claimOptions = { condition: 'NX', expiration: { type: 'EX', value: 60 } }
+
+  it('claims the version it writes, reads the record again under the claim, writes and gives the claim back', async () => {
+    const fake = new FakeRedis()
+
+    await seedKeygrip(fake, keys, KEK, NOW)
+
+    expect(fake.commands).toEqual(['hGetAll', 'set', 'hGetAll', 'hSet', 'del'])
+    expect(fake.calls[1]).toEqual(['set', 'qpanel_dev:keygrip-claim:1', '1', claimOptions])
+    expect(fake.calls[4]).toEqual(['del', 'qpanel_dev:keygrip-claim:1'])
+
+    fake.calls = []
+    await rotateKeygrip(fake, keys, KEK, NOW)
+
+    expect(fake.calls[1]).toEqual(['set', 'qpanel_dev:keygrip-claim:2', '1', claimOptions])
+    expect(fake.keys()).toEqual(['qpanel_dev:keygrip'])
+  })
+
+  it('writes nothing while another command holds the claim, and leaves that claim', async () => {
+    const fake = new FakeRedis()
+    const seeded = await seedKeygrip(fake, keys, KEK, NOW)
+
+    fake.seedString(keys.keygripClaim(2), '1')
+
+    await expectKeygripRejection(rotateKeygrip(fake, keys, KEK, NOW), 'KEYGRIP_CONFLICT')
+    expect(await readKeygrip(fake, keys, KEK)).toEqual(seeded)
+    expect(fake.value(keys.keygripClaim(2))).toBe('1')
+  })
+
+  it('writes nothing when the version moved between its read and its claim, and gives its claim back', async () => {
+    const fake = new FakeRedis()
+
+    await seedKeygrip(fake, keys, KEK, NOW)
+
+    const winner = [key('k9'), key('k1')]
+
+    fake.beforeCall('set', 1, () => {
+      fake.seedHash(keys.keygrip(), {
+        version: '2',
+        wrapped: wrapKeygripKeys(winner, 2, KEK),
+        fp: keygripFingerprint(winner)
+      })
+    })
+
+    await expectKeygripRejection(rotateKeygrip(fake, keys, KEK, NOW), 'KEYGRIP_CONFLICT')
+    expect((await readKeygrip(fake, keys, KEK)).keys).toEqual(winner)
+    expect(fake.value(keys.keygripClaim(2))).toBeUndefined()
+  })
+
+  it('does not seed over a record that appeared after its first look', async () => {
+    const fake = new FakeRedis()
+
+    fake.beforeCall('set', 1, () => {
+      fake.seedHash(keys.keygrip(), { version: '1', wrapped: 'theirs', fp: 'theirs' })
+    })
+
+    await expectKeygripRejection(seedKeygrip(fake, keys, KEK, NOW), 'KEYGRIP_CONFLICT')
+    expect(fake.hash(keys.keygrip())?.['wrapped']).toBe('theirs')
+  })
+
+  it('answers the record it wrote even when the claim cannot be given back', async () => {
+    const fake = new FakeRedis().failOn('del')
+
+    expect((await seedKeygrip(fake, keys, KEK, NOW)).version).toBe(1)
+  })
+
+  it('gives the claim back when the write fails, and reports the failure', async () => {
+    const fake = new FakeRedis().failOn('hSet')
+
+    await expect(seedKeygrip(fake, keys, KEK, NOW)).rejects.toThrow('injected failure')
+    expect(fake.keys()).toEqual([])
+  })
+
+  it('answers a copy of the set, not the array it wrote from', async () => {
+    const fake = new FakeRedis()
+
+    await seedKeygrip(fake, keys, KEK, NOW)
+
+    const rewrapped = await rewrapKeygrip(fake, keys, KEK, OTHER_KEK)
+
+    expect(rewrapped.keys).toEqual((await readKeygrip(fake, keys, OTHER_KEK)).keys)
+  })
+})
+
+describe('undoKeygrip', () => {
+  const later = new Date(NOW.getTime() + DAY)
+
+  async function rotatedOnce(): Promise<FakeRedis> {
+    const fake = new FakeRedis()
+
+    await seedKeygrip(fake, keys, KEK, NOW, fixed(1))
+    await rotateKeygrip(fake, keys, KEK, NOW, fixed(2))
+
+    return fake
+  }
+
+  it('makes the previous key sign again, dated now, and keeps the newer one behind it', async () => {
+    const fake = await rotatedOnce()
+    const before = (await readKeygrip(fake, keys, KEK)).keys
+    const undone = await undoKeygrip(fake, keys, KEK, later, fixed(3))
+
+    expect(undone.version).toBe(3)
+    expect(undone.keys).toEqual([{ ...before[1], createdAt: later.toISOString() }, before[0]])
+    expect(undone.fp).toBe(keygripFingerprint(undone.keys))
+    expect(await readKeygrip(fake, keys, KEK)).toEqual(undone)
+  })
+
+  it('swaps back when called again, and leaves the older keys where they are', async () => {
+    const fake = await rotatedOnce()
+
+    await rotateKeygrip(fake, keys, KEK, NOW)
+    await undoKeygrip(fake, keys, KEK, later)
+
+    expect((await readKeygrip(fake, keys, KEK)).keys.map((k) => k.id)).toEqual(['k2', 'k3', 'k1'])
+
+    await undoKeygrip(fake, keys, KEK, later)
+
+    expect((await readKeygrip(fake, keys, KEK)).keys.map((k) => k.id)).toEqual(['k3', 'k2', 'k1'])
+  })
+
+  it('dates the returning signer with the system clock by default', async () => {
+    const fake = await rotatedOnce()
+    const before = Date.now()
+    const undone = await undoKeygrip(fake, keys, KEK)
+
+    expect(Date.parse(undone.keys[0]?.createdAt ?? '')).toBeGreaterThanOrEqual(before)
+  })
+
+  it('has nothing to bring back in a set of one key', async () => {
+    const fake = new FakeRedis()
+
+    await seedKeygrip(fake, keys, KEK, NOW)
+
+    await expectKeygripRejection(undoKeygrip(fake, keys, KEK), 'KEYGRIP_NOTHING_TO_UNDO')
+    expect((await readKeygrip(fake, keys, KEK)).version).toBe(1)
+  })
+
+  it('never lets an id be minted twice, even once the highest one is retired', async () => {
+    const fake = await rotatedOnce()
+
+    await undoKeygrip(fake, keys, KEK, later)
+    await retireKeygrip(fake, keys, KEK, 'k2')
+
+    expect(fake.hash(keys.keygrip())?.['issued']).toBe('2')
+
+    expect((await rotateKeygrip(fake, keys, KEK, later)).keys.map((k) => k.id)).toEqual(['k3', 'k1'])
+  })
+
+  it('reads a record written without the highest id from the set itself', async () => {
+    const fake = new FakeRedis()
+    const set = [key('k4'), key('k1')]
+
+    fake.seedHash(keys.keygrip(), { version: '1', wrapped: wrapKeygripKeys(set, 1, KEK), fp: keygripFingerprint(set) })
+
+    expect((await rotateKeygrip(fake, keys, KEK, NOW)).keys[0]?.id).toBe('k5')
+  })
+})
+
+describe('rewrapKeygrip', () => {
+  it('wraps the same keys under the new KEK as the next version, keeping the highest id', async () => {
+    const fake = new FakeRedis()
+
+    await seedKeygrip(fake, keys, KEK, NOW)
+    await rotateKeygrip(fake, keys, KEK, NOW)
+    await undoKeygrip(fake, keys, KEK, NOW)
+    await retireKeygrip(fake, keys, KEK, 'k2')
+
+    const before = await readKeygrip(fake, keys, KEK)
+    const rewrapped = await rewrapKeygrip(fake, keys, KEK, OTHER_KEK, fixed(8))
+
+    expect(rewrapped).toEqual({ version: before.version + 1, fp: before.fp, keys: before.keys })
+    expect(await readKeygrip(fake, keys, OTHER_KEK)).toEqual(rewrapped)
+    await expectKeygripRejection(readKeygrip(fake, keys, KEK), 'KEYGRIP_KEK_MISMATCH')
+    expect(fake.hash(keys.keygrip())?.['issued']).toBe('2')
+  })
+
+  it('takes a record written without the highest id, with a random iv by default', async () => {
+    const fake = new FakeRedis()
+    const set = [key('k4')]
+
+    fake.seedHash(keys.keygrip(), { version: '1', wrapped: wrapKeygripKeys(set, 1, KEK), fp: keygripFingerprint(set) })
+
+    await rewrapKeygrip(fake, keys, KEK, OTHER_KEK)
+
+    expect(fake.hash(keys.keygrip())?.['issued']).toBe('4')
+  })
+
+  it('writes nothing under a KEK that does not open the record', async () => {
+    const fake = new FakeRedis()
+    const seeded = await seedKeygrip(fake, keys, KEK, NOW)
+
+    await expectKeygripRejection(rewrapKeygrip(fake, keys, OTHER_KEK, KEK), 'KEYGRIP_KEK_MISMATCH')
+    expect(await readKeygrip(fake, keys, KEK)).toEqual(seeded)
+  })
+})
+
+describe('keygripSigningOrder', () => {
+  const at = (msAgo: number): string => new Date(NOW.getTime() - msAgo).toISOString()
+  const ids = (set: readonly KeygripKey[]): string[] => set.map((k) => k.id)
+
+  it('is a poll of 10 seconds and a delay of 60', () => {
+    expect([KEYGRIP_POLL_MS, KEYGRIP_SIGN_DELAY_MS]).toEqual([10_000, 60_000])
+  })
+
+  it('signs with the key behind a signer younger than the delay, which still verifies', () => {
+    const set = [key('k3', at(59_999)), key('k2', ago(5)), key('k1', ago(9))]
+
+    expect(ids(keygripSigningOrder(set, NOW))).toEqual(['k2', 'k3', 'k1'])
+    expect(ids(set)).toEqual(['k3', 'k2', 'k1'])
+  })
+
+  it('signs with the new key from the delay on', () => {
+    expect(ids(keygripSigningOrder([key('k2', at(60_000)), key('k1')], NOW))).toEqual(['k2', 'k1'])
+    expect(ids(keygripSigningOrder([key('k2', at(100)), key('k1')], NOW, 100))).toEqual(['k2', 'k1'])
+    expect(ids(keygripSigningOrder([key('k2', at(99)), key('k1')], NOW, 100))).toEqual(['k1', 'k2'])
+  })
+
+  it('leaves a set of one, or of none, as it is, in a new array', () => {
+    const one = [key('k1', at(0))]
+
+    expect(keygripSigningOrder(one, NOW)).toEqual(one)
+    expect(keygripSigningOrder(one, NOW)).not.toBe(one)
+    expect(keygripSigningOrder([], NOW)).toEqual([])
   })
 })
 

@@ -110,7 +110,13 @@ export function mongodbOutputs(r: ResolvedConnection): ConnectionOutput[] {
   const uri = connectionUri(r, source)
   const name = replicaSet(r)
   const hostArgument = name === null ? hostList(r) : `${name}/${hostList(r)}`
-  const flags = `mongosh --host ${shellQuote(hostArgument)}${r.tls ? ' --tls' : ''} -u ${shellQuote(r.username)} --authenticationDatabase ${shellQuote(source)} -p`
+  // mongosh reads a lone `--host` up to its first colon, so one IPv6 node and no replica set goes as a connection string
+  // with no user in it. A list of hosts and `set/host` are read as they are.
+  const lone = name === null && r.nodes.length === 1 ? r.nodes[0] : undefined
+  const where = lone?.host.startsWith('[')
+    ? shellQuote(`mongodb://${lone.host}:${String(lone.port)}/`)
+    : `--host ${shellQuote(hostArgument)}`
+  const flags = `mongosh ${where}${r.tls ? ' --tls' : ''} -u ${shellQuote(r.username)} --authenticationDatabase ${shellQuote(source)} -p`
   const nodeSnippet = joinLines([
     "import { MongoClient } from 'mongodb'",
     '',

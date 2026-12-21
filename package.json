@@ -1,6 +1,6 @@
 {
   "name": "@axiumine/qpanel-common",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "qPanel shared library: DB types, encryption, session helpers, connection builders",
   "homepage": "https://github.com/Axiumine/qpanel-common#readme",
   "repository": {
@@ -40,9 +40,17 @@
     "CHANGELOG.md"
   ],
   "exports": {
+    "./audit/writeAuditEvent": {
+      "types": "./dist/audit/writeAuditEvent.d.mts",
+      "import": "./dist/audit/writeAuditEvent.mjs"
+    },
     "./auth/credentials": {
       "types": "./dist/auth/credentials.d.mts",
       "import": "./dist/auth/credentials.mjs"
+    },
+    "./catalogues/italian": {
+      "types": "./dist/catalogues/italian.d.mts",
+      "import": "./dist/catalogues/italian.mjs"
     },
     "./catalogues/roles": {
       "types": "./dist/catalogues/roles.d.mts",
@@ -83,6 +91,10 @@
     "./encryption/secretCipher": {
       "types": "./dist/encryption/secretCipher.d.mts",
       "import": "./dist/encryption/secretCipher.mjs"
+    },
+    "./http/client": {
+      "types": "./dist/http/client.d.mts",
+      "import": "./dist/http/client.mjs"
     },
     "./observability/sentry": {
       "types": "./dist/observability/sentry.d.mts",

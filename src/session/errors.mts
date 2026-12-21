@@ -83,12 +83,14 @@ export const KEYGRIP_ERROR_MESSAGES = {
   KEYGRIP_ROTATE_CAP:
     'The key set is full and no key stopped signing more than the longest session ago: wait until the oldest one ages out.',
   KEYGRIP_RETIRE_CURRENT: 'The key that signs cannot be retired on its own: rotate first, then retire it.',
-  KEYGRIP_RETIRE_UNKNOWN: 'No key in the current set has that id: nothing was retired.'
+  KEYGRIP_RETIRE_UNKNOWN: 'No key in the current set has that id: nothing was retired.',
+  KEYGRIP_CONFLICT: 'Another command is changing the Keygrip key set: nothing was written. Look at its status, then run again.',
+  KEYGRIP_NOTHING_TO_UNDO: 'The key set holds a single key: there is no earlier signer to bring back.'
 } as const
 
 export type KeygripErrorCode = keyof typeof KEYGRIP_ERROR_MESSAGES
 
-/** One class for the six Keygrip refusals; `code` says which, and the message never names key material. */
+/** One class for the eight Keygrip refusals; `code` says which, and the message never names key material. */
 export class KeygripError extends Error {
   readonly code: KeygripErrorCode
 

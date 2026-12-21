@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { buildSentryOptions, scrubSentryEvent, withholdText } from '../src/observability/sentry.mts'
+import { buildSentryOptions, scrubSentryEvent, withholdText, withoutSessionIntegrations } from '../src/observability/sentry.mts'
 
 // Every credential below is made up for this file, and none has the shape of a vendor's key. The expected lists are written
 // out here and never imported: a test that reads the list it pins would pin nothing.
@@ -80,7 +80,7 @@ describe('buildSentryOptions', () => {
       beforeSendTransaction: scrubSentryEvent
     })
     expect(httpIntegration).toHaveBeenCalledTimes(1)
-    expect(httpIntegration).toHaveBeenCalledWith({ maxIncomingRequestBodySize: 'none' })
+    expect(httpIntegration).toHaveBeenCalledWith({ maxIncomingRequestBodySize: 'none', trackIncomingRequestsAsSessions: false })
   })
 
   it.each([
@@ -89,6 +89,15 @@ describe('buildSentryOptions', () => {
     ['empty', { environment: '' }]
   ])('labels an environment that is %s unknown, never development', (_label, config) => {
     expect(buildSentryOptions({ dsn: DSN, ...config }, vi.fn())?.environment).toBe('unknown')
+  })
+})
+
+describe('withoutSessionIntegrations', () => {
+  it('takes out the process session, keeps the rest in order and leaves its input as it was', () => {
+    const defaults = [{ name: 'Http' }, { name: 'ProcessSession' }, { name: 'Console' }]
+
+    expect(withoutSessionIntegrations(defaults)).toEqual([{ name: 'Http' }, { name: 'Console' }])
+    expect(defaults).toHaveLength(3)
   })
 })
 
