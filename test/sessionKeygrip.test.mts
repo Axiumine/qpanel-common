@@ -703,6 +703,21 @@ describe('keygripSigningOrder', () => {
     expect(ids(keygripSigningOrder([key('k2', at(99)), key('k1')], NOW, 100))).toEqual(['k1', 'k2'])
   })
 
+  it('passes over every key that is still new, not only the first', () => {
+    const set = [key('k3', at(10)), key('k2', at(59_999)), key('k1', ago(9))]
+
+    expect(ids(keygripSigningOrder(set, NOW))).toEqual(['k1', 'k3', 'k2'])
+  })
+
+  it('signs with the oldest key when all are new', () => {
+    expect(ids(keygripSigningOrder([key('k2', at(10)), key('k1', at(20))], NOW))).toEqual(['k1', 'k2'])
+  })
+
+  it('does not hold back a key an undo brought back: one behind it has a higher number', () => {
+    expect(ids(keygripSigningOrder([key('k1', at(0)), key('k2', at(3_000))], NOW))).toEqual(['k1', 'k2'])
+    expect(ids(keygripSigningOrder([key('k3', at(0)), key('k1', at(10)), key('k2', at(20))], NOW))).toEqual(['k1', 'k3', 'k2'])
+  })
+
   it('leaves a set of one, or of none, as it is, in a new array', () => {
     const one = [key('k1', at(0))]
 
