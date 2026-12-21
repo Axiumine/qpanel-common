@@ -470,8 +470,10 @@ export async function rewrapKeygrip(
 }
 
 /**
- * The array a service hands to `Keygrip`: `keys` as they are, except that a signer newer than `delayMs` changes places with
- * the key behind it. Services poll at different moments, so a new key verifies everywhere before any of them signs with it.
+ * The array a service hands to `Keygrip`: `keys` as they are, except that the key to sign with is moved to the front. It is the
+ * newest one every service has had `delayMs` to read, or the oldest when none is that old: services poll at different moments,
+ * so a new key verifies everywhere before any of them signs with it. A key `undoKeygrip` brought back is not new, whatever its
+ * date: a key behind it has a higher number, and every service already holds it.
  * Call it on every `onChange` and again once the delay has passed.
  */
 export function keygripSigningOrder(
@@ -479,11 +481,15 @@ export function keygripSigningOrder(
   now: Date,
   delayMs: number = KEYGRIP_SIGN_DELAY_MS
 ): KeygripKey[] {
-  const [signer, previous, ...rest] = keys
+  const settled = keys.findIndex(
+    (key, from) =>
+      now.getTime() - Date.parse(key.createdAt) >= delayMs ||
+      highestKeyNumber(keys.slice(from), 0) !== highestKeyNumber([key], 0)
+  )
+  const index = settled === -1 ? keys.length - 1 : settled
+  const signer = keys[index]
 
-  if (previous === undefined || now.getTime() - Date.parse((signer as KeygripKey).createdAt) >= delayMs) return [...keys]
-
-  return [previous, signer as KeygripKey, ...rest]
+  return signer === undefined ? [] : [signer, ...keys.slice(0, index), ...keys.slice(index + 1)]
 }
 
 /** The signing secrets of a running service, kept in the order `keygripSigningOrder` answers. */
@@ -514,10 +520,12 @@ export function createKeygripRing(
     clearTimeout(timer)
     materials.splice(0, materials.length, ...ordered.map((key) => key.material))
 
-    // The signer is another than the stored one only while the newest key is held back.
-    if (ordered[0] === next[0]) return
+    // The keys ahead of the signer are the ones held back, and the last of them is let go first.
+    const waiting = next[next.indexOf(ordered[0] as KeygripKey) - 1]
 
-    const remaining = Date.parse((next[0] as KeygripKey).createdAt) + delayMs - at.getTime()
+    if (waiting === undefined) return
+
+    const remaining = Date.parse(waiting.createdAt) + delayMs - at.getTime()
 
     // Capped at one delay: a clock behind the one that minted the key must not put the change off further.
     timer = setTimeout(() => use(next), Math.min(remaining, delayMs))
@@ -555,7 +563,7 @@ export interface KeygripWatchOptions {
 }
 
 export interface KeygripWatcher {
-  /** Ends the polling and removes this process from the holders. */
+  /** Ends the polling and removes this process from the holders, waiting at most two seconds for Redis. */
   stop(): Promise<void>
 }
 
@@ -567,6 +575,9 @@ export interface KeygripHolder {
   /** ISO-8601: when it last said so. */
   seenAt: string
 }
+
+/** How long `stop` waits for Redis: a client that lost its connection holds commands until it has one again. */
+const STOP_WAIT_MS = 2000
 
 /** A holder that stops writing is forgotten after three polls, and never sooner than this. */
 const HOLDER_MIN_SECONDS = 60
@@ -672,8 +683,21 @@ export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
     stop: async () => {
       stopped = true
       clearTimeout(timer)
-      await running
-      await client.hDel(holders, field).catch(report)
+
+      let giveUp: ReturnType<typeof setTimeout> | undefined
+      const leave = async (): Promise<void> => {
+        await running
+        await client.hDel(holders, field).catch(report)
+      }
+
+      // A holder that could not be removed in time expires by itself.
+      await Promise.race([
+        leave(),
+        new Promise<void>((resolve) => {
+          giveUp = setTimeout(resolve, STOP_WAIT_MS)
+        })
+      ])
+      clearTimeout(giveUp)
     }
   }
 }

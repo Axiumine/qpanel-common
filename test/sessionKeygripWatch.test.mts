@@ -281,6 +281,42 @@ describe('watchKeygrip', () => {
     expect(holder()).toBeUndefined()
   })
 
+  it('gives up after two seconds on a poll that never ends', async () => {
+    let release = (): void => undefined
+    const watcher = watch({
+      onChange: () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        })
+    })
+
+    await pass()
+
+    let stopped = false
+
+    void watcher.stop().then(() => {
+      stopped = true
+    })
+
+    await pass(1999)
+    expect(stopped).toBe(false)
+    await pass(1)
+    expect(stopped).toBe(true)
+
+    // The poll ends after all: it starts no other, so the second `stop` of the clean-up returns.
+    release()
+    await pass()
+  })
+
+  it('leaves no timer behind once stopped', async () => {
+    const watcher = watch()
+
+    await pass()
+    await watcher.stop()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('reports a holder it could not remove, and stops all the same', async () => {
     const watcher = watch()
 
@@ -385,6 +421,26 @@ describe('createKeygripRing', () => {
     expect(now).toHaveBeenCalledTimes(2)
     expect(ring.materials).toEqual(['material-k1', 'material-k2'])
     ring.stop()
+  })
+
+  it('signs at once with a key an undo brought back, and waits for nothing', () => {
+    const ring = createKeygripRing([minted('k1', 0), minted('k2', 3_000)])
+
+    expect(ring.materials).toEqual(['material-k1', 'material-k2'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('lets two new keys go one after the other', async () => {
+    const ring = createKeygripRing([minted('k3', 10_000), minted('k2', 40_000), minted('k1', 900_000)])
+
+    expect(ring.materials).toEqual(['material-k1', 'material-k3', 'material-k2'])
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(ring.materials).toEqual(['material-k2', 'material-k3', 'material-k1'])
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(ring.materials).toEqual(['material-k2', 'material-k3', 'material-k1'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(ring.materials).toEqual(['material-k3', 'material-k2', 'material-k1'])
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('changes nothing once stopped', async () => {
