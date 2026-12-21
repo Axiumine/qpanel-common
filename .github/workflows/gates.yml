@@ -55,6 +55,12 @@ on:
   pull_request:
     branches: ['main']
   workflow_call:
+    # What `release.yml` passes to the `qodana` job. Not required: every other job runs without them.
+    secrets:
+      INFISICAL_URL:
+        required: false
+      INFISICAL_CA_CERTS:
+        required: false
 
 # `actions: read` is for one step: the documentation-only decision reads the latest successful run of this file.
 permissions:
