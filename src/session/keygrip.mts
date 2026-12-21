@@ -510,6 +510,7 @@ export function createKeygripRing(
   keys: readonly KeygripKey[],
   { now = () => new Date(), delayMs = KEYGRIP_SIGN_DELAY_MS }: { now?: () => Date; delayMs?: number } = {}
 ): KeygripRing {
+  // Stryker disable next-line ArrayDeclaration: the `use` below replaces the whole content before anybody sees the array
   const materials: string[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
 

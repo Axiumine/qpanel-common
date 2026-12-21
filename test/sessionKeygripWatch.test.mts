@@ -308,6 +308,21 @@ describe('watchKeygrip', () => {
     await pass()
   })
 
+  it('polls on a timer that does not keep the process alive', async () => {
+    vi.useRealTimers()
+
+    const set = vi.spyOn(globalThis, 'setTimeout')
+
+    watch()
+    // The first poll is promises only: it has ended by the next turn of the event loop.
+    await new Promise((resolve) => setImmediate(resolve))
+
+    const index = set.mock.calls.findIndex(([, milliseconds]) => milliseconds === INTERVAL)
+
+    expect((set.mock.results[index]?.value as NodeJS.Timeout).hasRef()).toBe(false)
+    set.mockRestore()
+  })
+
   it('leaves no timer behind once stopped', async () => {
     const watcher = watch()
 
@@ -387,7 +402,8 @@ describe('createKeygripRing', () => {
   })
 
   it('fills one array in signing order and changes it in place when the delay ends', async () => {
-    const ring = createKeygripRing([minted('k2', 20_000), minted('k1', 900_000)])
+    const now = vi.fn(() => new Date())
+    const ring = createKeygripRing([minted('k2', 20_000), minted('k1', 900_000)], { now })
     const array = ring.materials
 
     expect(array).toEqual(['material-k1', 'material-k2'])
@@ -397,6 +413,8 @@ describe('createKeygripRing', () => {
     expect(array).toEqual(['material-k2', 'material-k1'])
     expect(ring.materials).toBe(array)
     expect(vi.getTimerCount()).toBe(0)
+    // Once at the start and once when the wait ends: it does not wake in between.
+    expect(now).toHaveBeenCalledTimes(2)
   })
 
   it('takes a new set, shorter or longer, and drops the wait of the old one', async () => {
@@ -441,6 +459,17 @@ describe('createKeygripRing', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(ring.materials).toEqual(['material-k3', 'material-k2', 'material-k1'])
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('waits on a timer that does not keep the process alive', () => {
+    vi.useRealTimers()
+
+    const set = vi.spyOn(globalThis, 'setTimeout')
+    const ring = createKeygripRing([minted('k2', 0), minted('k1', 900_000)])
+
+    expect((set.mock.results[0]?.value as NodeJS.Timeout).hasRef()).toBe(false)
+    ring.stop()
+    set.mockRestore()
   })
 
   it('changes nothing once stopped', async () => {
