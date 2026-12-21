@@ -25,7 +25,7 @@ need a store with `set` and `del` (`KeygripCasStore`) and keys with `keygripClai
 - `catalogues/ssh`: the login methods `gssapi-with-mic` and `hostbased`.
 - `connection/ssh`: `identityLocations` on a host, `addresses` on the input (outputs `ssh.address.<n>` and a config block
   each), the options that turn the two new methods on, and `knownHostsLines`.
-- `session/keygrip`: `watchKeygrip`, `listKeygripHolders`, `undoKeygrip`, `rewrapKeygrip`, `keygripSigningOrder`,
+- `session/keygrip`: `watchKeygrip`, `listKeygripHolders`, `undoKeygrip`, `rewrapKeygrip`, `keygripSigningOrder`, `createKeygripRing`,
   `KEYGRIP_POLL_MS`, `KEYGRIP_SIGN_DELAY_MS`; the `KeygripError` codes `KEYGRIP_CONFLICT` and `KEYGRIP_NOTHING_TO_UNDO`;
   the keys `keygripClaim(version)` and `keygripHolders()`; the record field `issued`.
 - `http/client` (`describeClient`, `normalizeIp`, `ClientInfo`, `USER_AGENT_MAX_LENGTH`) and `audit/writeAuditEvent`, which the

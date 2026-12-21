@@ -43,7 +43,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
 | `@axiumine/qpanel-common/session/rateLimit` | `RATE_LIMITS`, `assertUnderRateLimit` (counts, then refuses), `assertBelowRateLimit` and `recordRateLimitHit` (the pair that counts only what failed), `clearRateLimit`, `pairIdentity` and `networkIdentity` |
 | `@axiumine/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
-| `@axiumine/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire, undo, rewrap, watch and list who holds which; `keygripSigningOrder`; `KEYGRIP_ALGORITHM` |
+| `@axiumine/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire, undo, rewrap, watch and list who holds which; `keygripSigningOrder` and `createKeygripRing`; `KEYGRIP_ALGORITHM` |
 | `@axiumine/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
 
 ## Database
@@ -208,20 +208,24 @@ in one `HSET`. A command that lost answers `KeygripError('KEYGRIP_CONFLICT')` an
 #### Reloading in a running service
 
 ```ts
-import { KEYGRIP_POLL_MS, keygripSigningOrder, watchKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeygripRing, KEYGRIP_ALGORITHM, KEYGRIP_POLL_MS, watchKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+
+const ring = createKeygripRing(bootRecord.keys)
+app.keys = new Keygrip(ring.materials, KEYGRIP_ALGORITHM)
 
 const watcher = watchKeygrip({
   client: redis, keys, kek, service: 'public', intervalMs: KEYGRIP_POLL_MS, version: bootRecord.version,
-  onChange: ({ keys: set }) => useKeys(keygripSigningOrder(set, new Date())),
+  onChange: ({ keys: set }) => ring.use(set),
   onError: report
 })
 // at shutdown
 await watcher.stop()
+ring.stop()
 ```
 
 Services poll at different moments, so a signer hands `Keygrip` the order `keygripSigningOrder` answers: a new key verifies for
-`KEYGRIP_SIGN_DELAY_MS` (60 s) before anything is signed with it. Apply it at boot, on every change, and once more when the
-delay has passed. A failed poll keeps the last good keys. `listKeygripHolders(store, keys)` names the version each watching
+`KEYGRIP_SIGN_DELAY_MS` (60 s) before anything is signed with it. `createKeygripRing` keeps one array in that order, changes it
+in place (which a live `Keygrip` sees) and applies the order again when the delay ends. A failed poll keeps the last good keys. `listKeygripHolders(store, keys)` names the version each watching
 process holds; a process that stops speaking is dropped after three polls, and never sooner than a minute.
 
 ### Cluster safety

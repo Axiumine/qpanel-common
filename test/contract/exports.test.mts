@@ -128,6 +128,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'KEYGRIP_SIGN_DELAY_MS',
     'KEYGRIP_TAG_BYTES',
     'assertRedisNamespace',
+    'createKeygripRing',
     'keygripFingerprint',
     'keygripSigningOrder',
     'listKeygripHolders',

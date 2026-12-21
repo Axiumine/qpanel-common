@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionInputError } from '../src/session/errors.mts'
 import {
+  createKeygripRing,
   type KeygripHolder,
   type KeygripKey,
   type KeygripWatcher,
@@ -335,5 +336,68 @@ describe('listKeygripHolders', () => {
     fake.seedHash(HOLDERS, { a: field('public', 'a', new Date(Date.now() + 60_000).toISOString()) })
 
     expect(await listKeygripHolders(fake, keys)).toHaveLength(1)
+  })
+})
+
+describe('createKeygripRing', () => {
+  const minted = (id: string, msAgo: number): KeygripKey => ({
+    id,
+    material: `material-${id}`,
+    createdAt: new Date(Date.now() - msAgo).toISOString()
+  })
+
+  beforeEach(() => {
+    vi.setSystemTime(NOW)
+  })
+
+  it('fills one array in signing order and changes it in place when the delay ends', async () => {
+    const ring = createKeygripRing([minted('k2', 20_000), minted('k1', 900_000)])
+    const array = ring.materials
+
+    expect(array).toEqual(['material-k1', 'material-k2'])
+    await vi.advanceTimersByTimeAsync(39_999)
+    expect(array).toEqual(['material-k1', 'material-k2'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(array).toEqual(['material-k2', 'material-k1'])
+    expect(ring.materials).toBe(array)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('takes a new set, shorter or longer, and drops the wait of the old one', async () => {
+    const ring = createKeygripRing([minted('k2', 0), minted('k1', 900_000)])
+    const array = ring.materials
+
+    ring.use([minted('k3', 30_000), minted('k2', 900_000), minted('k1', 900_000)])
+    expect(array).toEqual(['material-k2', 'material-k3', 'material-k1'])
+    expect(vi.getTimerCount()).toBe(1)
+
+    ring.use([minted('k3', 900_000)])
+    expect(array).toEqual(['material-k3'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('looks again after one delay at the latest when the key is dated ahead of this clock', async () => {
+    const now = vi.fn(() => new Date())
+    const ring = createKeygripRing([minted('k2', -100_000), minted('k1', 900_000)], { now, delayMs: 1_000 })
+
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(now).toHaveBeenCalledTimes(2)
+    expect(ring.materials).toEqual(['material-k1', 'material-k2'])
+    ring.stop()
+  })
+
+  it('changes nothing once stopped', async () => {
+    const ring = createKeygripRing([minted('k2', 0), minted('k1', 900_000)])
+
+    ring.stop()
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(ring.materials).toEqual(['material-k1', 'material-k2'])
+  })
+
+  it('holds no key and waits for nothing when there is none', () => {
+    expect(createKeygripRing([]).materials).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
