@@ -29,19 +29,19 @@ function taxCharacterValue(character: string): number {
 }
 
 /**
- * `true` for a partita IVA: 11 digits, the last one the check digit of the other ten (every second digit doubled, less 9 when
- * over 9, and the sum of all eleven a multiple of 10).
+ * `true` for a partita IVA: 11 digits, the last one the check digit of the other ten (every second digit of those doubled, less
+ * 9 when over 9, and the check digit what their sum lacks to a multiple of 10).
  */
 export function isValidPartitaIva(value: string): boolean {
   if (!ELEVEN_DIGITS.test(value)) return false
 
-  const sum = [...value].reduce((total, digit, index) => {
+  const sum = [...value.slice(0, 10)].reduce((total, digit, index) => {
     const weighted = Number(digit) * (1 + (index % 2))
 
     return total + (weighted > 9 ? weighted - 9 : weighted)
   }, 0)
 
-  return sum % 10 === 0
+  return (10 - (sum % 10)) % 10 === Number(value[10])
 }
 
 /**
