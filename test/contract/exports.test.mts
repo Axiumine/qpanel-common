@@ -25,6 +25,9 @@ const entries = Object.entries(packageJson.exports)
  * renaming one is a breaking change: both have to be a decision made in this table, not a side effect of an edit.
  */
 const PUBLIC_API: Record<string, string[]> = {
+  './audit/writeAuditEvent': ['writeAuditEvent'],
+  './catalogues/italian': ['isValidCodiceFiscale', 'isValidPartitaIva', 'isValidSdiCode'],
+  './http/client': ['USER_AGENT_MAX_LENGTH', 'describeClient', 'normalizeIp'],
   './auth/credentials': [
     'EMAIL_MAX_LENGTH',
     'PASSWORD_MAX_BYTES',
@@ -67,7 +70,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'parseSshLogin'
   ],
   './connection/outputs': ['buildConnectionOutputs'],
-  './connection/ssh': ['buildSshOutputs'],
+  './connection/ssh': ['buildSshOutputs', 'knownHostsLines'],
   './connection/types': ['ConnectionInputError', 'MASK'],
   './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
   './db/schema': [
@@ -77,6 +80,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'DB_TOPOLOGIES',
     'ENVIRONMENTS',
     'INVOICE_FREQUENCIES',
+    'SERVICE_CREDENTIAL_KINDS',
     'SSH_KEY_KINDS'
   ],
   './encryption/masterKeyRing': [
@@ -103,7 +107,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'describeInfisicalLoad',
     'loadInfisicalSecrets'
   ],
-  './observability/sentry': ['buildSentryOptions', 'scrubSentryEvent', 'withholdText'],
+  './observability/sentry': ['buildSentryOptions', 'scrubSentryEvent', 'withholdText', 'withoutSessionIntegrations'],
   './session/digest': ['constantTimeEquals', 'hashSessionToken', 'sha256Hex'],
   './session/errors': [
     'KEYGRIP_ERROR_MESSAGES',
@@ -120,18 +124,25 @@ const PUBLIC_API: Record<string, string[]> = {
     'KEYGRIP_KEK_BYTES',
     'KEYGRIP_KEY_BYTES',
     'KEYGRIP_MAX_KEYS',
+    'KEYGRIP_POLL_MS',
+    'KEYGRIP_SIGN_DELAY_MS',
     'KEYGRIP_TAG_BYTES',
     'assertRedisNamespace',
     'keygripFingerprint',
+    'keygripSigningOrder',
+    'listKeygripHolders',
     'mintKeygripKey',
     'readKek',
     'readKeygrip',
     'retireKeygrip',
     'retireKeygripKey',
+    'rewrapKeygrip',
     'rotateKeygrip',
     'rotateKeygripKeys',
     'seedKeygrip',
+    'undoKeygrip',
     'unwrapKeygripKeys',
+    'watchKeygrip',
     'wrapKeygripKeys',
     'writeKeygrip'
   ],

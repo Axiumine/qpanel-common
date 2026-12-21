@@ -216,8 +216,20 @@ export class FakeRedis {
     return this.run('get', [key], () => (this.alive(key) ? (this.strings.get(key) ?? null) : null))
   }
 
-  set(key: string, value: string, options: { expiration: { type: 'EX'; value: number } }): Promise<string> {
+  set(key: string, value: string, options: { expiration: { type: 'EX'; value: number } }): Promise<string>
+  set(
+    key: string,
+    value: string,
+    options: { condition: 'NX'; expiration: { type: 'EX'; value: number } }
+  ): Promise<string | null>
+  set(
+    key: string,
+    value: string,
+    options: { condition?: 'NX'; expiration: { type: 'EX'; value: number } }
+  ): Promise<string | null> {
     return this.run('set', [key, value, options], () => {
+      if (options.condition === 'NX' && this.alive(key) && this.strings.has(key)) return null
+
       this.purge(key)
       this.strings.set(key, value)
       this.expiresAt.set(key, this.now + options.expiration.value * 1000)

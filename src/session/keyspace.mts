@@ -69,6 +69,10 @@ export interface Keyspace {
   emailChange(token: string): string
   /** `<prefix>keygrip`: the wrapped Keygrip key set. The only key that has no TTL. */
   keygrip(): string
+  /** `<prefix>keygrip-claim:<version>`: held by the one command that writes that version of the key set. */
+  keygripClaim(version: number): string
+  /** `<prefix>keygrip-holders`: a hash naming the version each watching process holds (`watchKeygrip`). */
+  keygripHolders(): string
   /** `<prefix>pwcheck:<familyId>`: when the password was last typed in a login, field `at` (`passwordCheck.mts`). */
   passwordCheck(familyId: string): string
 }
@@ -105,6 +109,8 @@ export function createKeyspace(prefix: string, sessions?: SessionVerifier): KeyN
     setupToken: () => `${prefix}setup-token`,
     emailChange: (token) => `${prefix}email-change:${sha256Hex(token)}`,
     keygrip: () => `${prefix}keygrip`,
+    keygripClaim: (version) => `${prefix}keygrip-claim:${version}`,
+    keygripHolders: () => `${prefix}keygrip-holders`,
     passwordCheck: (familyId) => `${prefix}pwcheck:${segment(familyId)}`
   }
 

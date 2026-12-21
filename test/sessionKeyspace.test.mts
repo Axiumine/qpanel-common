@@ -58,6 +58,15 @@ describe('assertRedisPrefix', () => {
   })
 })
 
+describe('createKeyspace and the Keygrip keys', () => {
+  it('names the claim of a version and the hash of the holders beside the record', () => {
+    const names = createKeyspace('qpanel_dev:')
+
+    expect(names.keygripClaim(7)).toBe('qpanel_dev:keygrip-claim:7')
+    expect(names.keygripHolders()).toBe('qpanel_dev:keygrip-holders')
+  })
+})
+
 describe('createKeyspace and the session keys', () => {
   const key = 'qpanel_dev:abc'
 

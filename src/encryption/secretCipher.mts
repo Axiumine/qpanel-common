@@ -23,7 +23,11 @@ export const SECRET_PURPOSES = [
   'ssh_user.otp',
   'ssh_key.private_key',
   'ssh_key.passphrase',
-  'ssh_key.pin'
+  'ssh_key.pin',
+  'service_credential.secret',
+  'ssh_identity.private_key',
+  'ssh_identity.passphrase',
+  'ssh_identity.pin'
 ] as const
 
 export type SecretPurpose = (typeof SECRET_PURPOSES)[number]

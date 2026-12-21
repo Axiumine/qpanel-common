@@ -19,7 +19,7 @@ The traps of this repo, by task. `CLAUDE.md` lists the few rules that apply to e
 
 The reference project is the blueprint's `BEs/marketplace-common`; when this file is silent, do what it does.
 
-`src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/auth/` (the email and password rules), `src/catalogues/` (role catalogues), `src/connection/` (connection strings and create scripts) `src/session/` (Redis-backed sessions, tokens, rate limits, the Keygrip key set) and `src/observability/` (the services' Sentry options and event scrubber).
+`src/encryption/` (the master key ring and the secret cipher), `src/db/` (the `Database` type and the Kysely factory), `src/auth/` (the email and password rules), `src/catalogues/` (role catalogues), `src/connection/` (connection strings and create scripts), `src/http/` and `src/audit/` (the caller of a request and the audit row, server only), `src/session/` (Redis-backed sessions, tokens, rate limits, the Keygrip key set) and `src/observability/` (the services' Sentry options and event scrubber).
 
 Building blocks only; nothing here listens on a port, reads an environment variable or logs. The one datastore it talks to, Redis, arrives as an argument.
 
@@ -83,6 +83,11 @@ no `MULTI`, no Lua. A key that must move together with another gets a hash tag a
 wrapped Keygrip record; a new key without one is a bug. Plaintext tokens, digests and keys are never in an error message (`errors.mts`: fixed
 messages). `Math.random` is banned: the clock, the uuids and the lifetime are injected (`SessionEnv`), as is the randomness of the one-shot
 tokens and of Keygrip.
+
+⚠️ **The Keygrip record changes only by compare-and-set** (`commitKeygrip`): claim the next version with `SET NX`, read again,
+write, `DEL` the claim. Without `MULTI` or Lua that order is the whole guarantee: a new command that writes the record goes
+through it, never through `writeKeygrip`. `watchKeygrip` and `keygripSigningOrder` go together: a signer that skips the order
+signs with a key its siblings have not read yet.
 
 ⚠️ **A session hash is signed, and `readSessionHash` is the only door it is read through** (S-01, ADR-053). `createKeyspace(prefix, sessions)` takes the signer (a
 service that writes, from `SESSION_SIGNING_KEY`) or the verifier (one that only reads, from `SESSION_VERIFY_KEY`) and carries it; `writePair` signs both hashes with `keys.sessions.seal(key, fields)`, and a read is

@@ -207,9 +207,36 @@ describe('MongoDB outputs: the connection string', () => {
     const other = build({ nodes: [{ host: '::1', port: 27018, position: 0 }] })
 
     expect(outputById(standard, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]/shop?authSource=shop')
-    expect(outputById(standard, 'mongodb.mongosh-flags').text).toContain("--host '[::1]'")
     expect(outputById(other, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]:27018/shop?authSource=shop')
-    expect(outputById(other, 'mongodb.mongosh-flags').text).toContain("--host '[::1]:27018'")
+  })
+
+  // mongosh 2 reads a lone `--host` up to its first colon, so `--host '[::1]'` fails there with "Unable to parse [".
+  it('gives mongosh one IPv6 node as a connection string without the user, which it reads', () => {
+    const standard = build({ nodes: [{ host: '::1', port: 27017, position: 0 }] })
+    const other = build({ instance: { tls: true }, nodes: [{ host: '[2001:db8::1]', port: 27018, position: 0 }] })
+
+    expect(outputById(standard, 'mongodb.mongosh-flags').text).toBe(
+      "mongosh 'mongodb://[::1]:27017/' -u 'app' --authenticationDatabase 'shop' -p"
+    )
+    expect(outputById(other, 'mongodb.mongosh-flags').text).toBe(
+      "mongosh 'mongodb://[2001:db8::1]:27018/' --tls -u 'app' --authenticationDatabase 'shop' -p"
+    )
+  })
+
+  it('keeps --host for IPv6 nodes that mongosh reads as they are: a list of them, or a replica set of one', () => {
+    const list = build({
+      nodes: [
+        { host: '::1', port: 27017, position: 0 },
+        { host: '::2', port: 27018, position: 1 }
+      ]
+    })
+    const set = build({
+      instance: { topology: 'replica_set', replicaSetName: 'rs0' },
+      nodes: [{ host: '::1', port: 27018, position: 0 }]
+    })
+
+    expect(outputById(list, 'mongodb.mongosh-flags').text).toContain("mongosh --host '[::1],[::2]:27018' -u ")
+    expect(outputById(set, 'mongodb.mongosh-flags').text).toContain("mongosh --host 'rs0/[::1]:27018' -u ")
   })
 })
 

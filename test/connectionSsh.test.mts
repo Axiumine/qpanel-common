@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SshAuthMethod } from '../src/catalogues/ssh.mts'
-import { buildSshOutputs, type SshHostDescription, type SshInput } from '../src/connection/ssh.mts'
+import { buildSshOutputs, knownHostsLines, type SshHostDescription, type SshInput } from '../src/connection/ssh.mts'
 import { ConnectionInputError, type ConnectionOutput } from '../src/connection/types.mts'
 import { HOSTILE_TEXTS, shellCall } from './support/connection.mts'
 
@@ -429,5 +429,222 @@ describe('input the commands cannot carry', () => {
     ['an empty way', [[]]]
   ] satisfies [string, SshAuthMethod[][]][])('refuses %s', (_label, logins) => {
     refused({ logins }, 'SSH login methods are not valid')
+  })
+})
+
+describe('the methods ssh leaves off by default', () => {
+  it('turns GSSAPI on for the way that uses it, in the command and in the config', () => {
+    const found = outputs({ logins: [['gssapi-with-mic']] })
+
+    expect(found.get('ssh.command.0')?.label).toBe('Log in with kerberos (GSSAPI)')
+    expect(text(found, 'ssh.command.0')).toBe(
+      'ssh -o PubkeyAuthentication=no -o GSSAPIAuthentication=yes -o PreferredAuthentications=gssapi-with-mic ' +
+        "'deploy@web1.example.net'"
+    )
+    expect(text(found, 'ssh.config')).toBe(
+      'Host web-1-deploy\n  HostName web1.example.net\n  User deploy\n  Port 22\n' +
+        '  GSSAPIAuthentication yes\n  PreferredAuthentications gssapi-with-mic'
+    )
+  })
+
+  it('turns host-based login on and says what only the global file can set', () => {
+    const found = outputs({ logins: [['publickey', 'hostbased']] })
+
+    expect(found.get('ssh.command.0')?.label).toBe(
+      'Log in with public key, then host-based; needs "EnableSSHKeysign yes" in /etc/ssh/ssh_config'
+    )
+    expect(text(found, 'ssh.command.0')).toBe(
+      "ssh -o HostbasedAuthentication=yes -o PreferredAuthentications=publickey,hostbased 'deploy@web1.example.net'"
+    )
+    expect(text(found, 'ssh.config')).toBe(
+      '# Host-based login needs "EnableSSHKeysign yes" in /etc/ssh/ssh_config\nHost web-1-deploy\n' +
+        '  HostName web1.example.net\n  User deploy\n  Port 22\n  HostbasedAuthentication yes\n' +
+        '  PreferredAuthentications publickey,hostbased'
+    )
+  })
+
+  it('turns neither on for a way that uses neither, even when a later way does', () => {
+    const found = outputs({ logins: [['password'], ['hostbased'], ['gssapi-with-mic']] })
+
+    expect(text(found, 'ssh.command.0')).not.toContain('Authentication=yes')
+    expect(text(found, 'ssh.config')).not.toContain('Authentication yes')
+    expect(text(found, 'ssh.config')).not.toContain('EnableSSHKeysign')
+  })
+})
+
+describe('the shared keys of a user', () => {
+  it('are tried after the user’s own, each path once', () => {
+    const found = outputs({
+      target: host({ keyLocations: ['~/keys/own', '~/keys/both'], identityLocations: ['~/keys/both', '~/keys/shared'] })
+    })
+
+    expect(text(found, 'ssh.command.0')).toContain("-i '~/keys/own' -i '~/keys/both' -i '~/keys/shared' -o IdentitiesOnly=yes ")
+    expect(text(found, 'ssh.config')).toContain(
+      '  IdentityFile "~/keys/own"\n  IdentityFile "~/keys/both"\n  IdentityFile "~/keys/shared"\n  IdentitiesOnly yes'
+    )
+  })
+
+  it('are enough on their own', () => {
+    const found = outputs({ target: host({ identityLocations: ['~/keys/shared'] }) })
+
+    expect(text(found, 'ssh.command.0')).toContain("-i '~/keys/shared' -o IdentitiesOnly=yes")
+  })
+
+  it('refuses a location a command cannot carry', () => {
+    expect(() => outputs({ target: host({ identityLocations: ['-oProxyCommand=x'] }) })).toThrow(
+      new ConnectionInputError('SSH key location is not valid')
+    )
+  })
+})
+
+describe('the other addresses of the target', () => {
+  const addresses = [
+    { label: 'vpn', host: '10.0.0.5', port: 22 },
+    { label: 'Web 1 v6', host: '2001:db8::5', port: 2200 }
+  ]
+  const knocking = host({ knockSequence: [{ port: 7000, protocol: 'tcp' }] })
+
+  it('gives each a command with the first way, and names none without them', () => {
+    const found = outputs({ addresses, logins: [['password'], ['publickey']] })
+
+    expect([...found.keys()]).toEqual(['ssh.command.0', 'ssh.command.1', 'ssh.address.0', 'ssh.address.1', 'ssh.config'])
+    expect(found.get('ssh.address.0')).toEqual({
+      id: 'ssh.address.0',
+      kind: 'command',
+      language: 'shell',
+      label: 'Log in with password, through vpn',
+      text: "ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password 'deploy@10.0.0.5'",
+      secret: false
+    })
+    expect(text(found, 'ssh.address.1')).toBe(
+      "ssh -p 2200 -o PubkeyAuthentication=no -o PreferredAuthentications=password 'deploy@2001:db8::5'"
+    )
+  })
+
+  it('knocks the address it connects to when nothing stands before the target', () => {
+    const found = outputs({ target: knocking, addresses })
+
+    expect(text(found, 'ssh.address.0')).toBe(
+      "knock 10.0.0.5 7000:tcp && sleep 1 && ssh -o PreferredAuthentications=publickey 'deploy@10.0.0.5'"
+    )
+    expect(text(found, 'ssh.config')).toBe(
+      [
+        'Match originalhost web-1-deploy exec "knock web1.example.net 7000:tcp && sleep 1"',
+        'Match originalhost web-1-deploy-vpn exec "knock 10.0.0.5 7000:tcp && sleep 1"',
+        'Match originalhost web-1-deploy-web-1-v6 exec "knock 2001:db8::5 7000:tcp && sleep 1"',
+        '',
+        'Host web-1-deploy',
+        '  HostName web1.example.net',
+        '  User deploy',
+        '  Port 22',
+        '  PreferredAuthentications publickey',
+        '',
+        'Host web-1-deploy-vpn',
+        '  HostName 10.0.0.5',
+        '  User deploy',
+        '  Port 22',
+        '  PreferredAuthentications publickey',
+        '',
+        'Host web-1-deploy-web-1-v6',
+        '  HostName 2001:db8::5',
+        '  User deploy',
+        '  Port 2200',
+        '  PreferredAuthentications publickey'
+      ].join('\n')
+    )
+  })
+
+  it('goes through the same jumps to each, knocking the jump and never the address', () => {
+    const jump = host({ name: 'Bastion', host: 'bastion.example.net', knockSequence: [{ port: 9000, protocol: 'udp' }] })
+    const found = outputs({ target: knocking, jumps: [jump], addresses: [addresses[0] as (typeof addresses)[0]] })
+
+    expect(text(found, 'ssh.address.0')).toBe(
+      'knock bastion.example.net 9000:udp && sleep 1 && ssh -o PreferredAuthentications=publickey ' +
+        "-J 'deploy@bastion.example.net:22' 'deploy@10.0.0.5'"
+    )
+
+    const config = text(found, 'ssh.config') ?? ''
+
+    expect(config.split('\n').filter((line) => line.startsWith('Match'))).toEqual([
+      'Match originalhost bastion-deploy exec "knock bastion.example.net 9000:udp && sleep 1"'
+    ])
+    expect(config).toContain(
+      'Host web-1-deploy-vpn\n  HostName 10.0.0.5\n  User deploy\n  Port 22\n' +
+        '  PreferredAuthentications publickey\n  ProxyJump bastion-deploy'
+    )
+  })
+
+  it('numbers an address whose name another block already has', () => {
+    const found = outputs({
+      addresses: [
+        { label: 'lan', host: '10.0.0.5', port: 22 },
+        { label: 'LAN', host: '10.0.0.6', port: 22 }
+      ]
+    })
+
+    expect(text(found, 'ssh.config')).toContain('Host web-1-deploy-lan\n')
+    expect(text(found, 'ssh.config')).toContain('Host web-1-deploy-lan-2\n')
+  })
+
+  it.each([
+    ['an empty label', { label: '', host: 'a.example.net', port: 22 }, 'SSH address label must be one line of text'],
+    ['a label of two lines', { label: 'a\nb', host: 'a.example.net', port: 22 }, 'SSH address label must be one line of text'],
+    ['a host that is none', { label: 'a', host: 'a b', port: 22 }, 'SSH host is not a valid host name or address'],
+    ['a port out of range', { label: 'a', host: 'a.example.net', port: 0 }, 'SSH port must be an integer from 1 to 65535']
+  ])('refuses %s', (_label, address, message) => {
+    expect(() => outputs({ addresses: [address] })).toThrow(new ConnectionInputError(message))
+  })
+})
+
+describe('knownHostsLines', () => {
+  const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUp+Key/01='
+  const OTHER = 'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t'
+
+  it('writes one line per key, every address on it, a port that is not 22 in brackets', () => {
+    const hosts = [
+      { host: 'Web1.Example.net', port: 22 },
+      { host: '10.0.0.5', port: 2200 },
+      { host: '2001:DB8::1', port: 22 },
+      { host: '[2001:db8::2]', port: 2222 }
+    ]
+    const list = 'web1.example.net,[10.0.0.5]:2200,2001:db8::1,[2001:db8::2]:2222'
+
+    expect(knownHostsLines({ hosts, publicKeys: [KEY, OTHER] })).toEqual([`${list} ${KEY}`, `${list} ${OTHER}`])
+  })
+
+  it('names an address and a key once', () => {
+    const hosts = [
+      { host: 'a.example.net', port: 22 },
+      { host: 'A.example.net', port: 22 }
+    ]
+
+    expect(knownHostsLines({ hosts, publicKeys: [KEY, KEY] })).toEqual([`a.example.net ${KEY}`])
+  })
+
+  it('writes nothing without an address or without a key', () => {
+    expect(knownHostsLines({ hosts: [], publicKeys: [KEY] })).toEqual([])
+    expect(knownHostsLines({ hosts: [{ host: 'a.example.net', port: 22 }], publicKeys: [] })).toEqual([])
+  })
+
+  it.each([
+    ['a host that is none', { host: 'a,b', port: 22 }, 'SSH host is not a valid host name or address'],
+    ['a port out of range', { host: 'a.example.net', port: 65536 }, 'SSH port must be an integer from 1 to 65535']
+  ])('refuses %s', (_label, address, message) => {
+    expect(() => knownHostsLines({ hosts: [address], publicKeys: [KEY] })).toThrow(new ConnectionInputError(message))
+  })
+
+  it.each([
+    ['a comment', `${KEY} admin@example.net`],
+    ['no type', 'AAAAC3NzaC1lZDI1NTE5'],
+    ['a second line', `${KEY}\nevil.example.net ssh-rsa AAAA`],
+    ['a marker before it', `@cert-authority ${KEY}`],
+    ['a space before it', ` ${KEY}`],
+    ['characters base64 has not', 'ssh-rsa AAAA*'],
+    ['padding in the middle', 'ssh-rsa AA=A'],
+    ['too much padding', 'ssh-rsa AAAA===']
+  ])('refuses a key with %s', (_label, key) => {
+    expect(() => knownHostsLines({ hosts: [{ host: 'a.example.net', port: 22 }], publicKeys: [KEY, key] })).toThrow(
+      new ConnectionInputError('SSH host key is not valid')
+    )
   })
 })

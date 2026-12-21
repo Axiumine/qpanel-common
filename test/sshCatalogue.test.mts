@@ -24,15 +24,19 @@ import {
 
 describe('the values of SSH access', () => {
   it('lists the methods as sshd spells them', () => {
-    expect(SSH_AUTH_METHODS).toEqual(['publickey', 'password', 'keyboard-interactive'])
-    expectTypeOf<SshAuthMethod>().toEqualTypeOf<'publickey' | 'password' | 'keyboard-interactive'>()
+    expect(SSH_AUTH_METHODS).toEqual(['publickey', 'password', 'keyboard-interactive', 'gssapi-with-mic', 'hostbased'])
+    expectTypeOf<SshAuthMethod>().toEqualTypeOf<
+      'publickey' | 'password' | 'keyboard-interactive' | 'gssapi-with-mic' | 'hostbased'
+    >()
   })
 
   it('names each method for the screen', () => {
     expect(SSH_AUTH_METHOD_LABELS).toEqual({
       publickey: 'Public key',
       password: 'Password',
-      'keyboard-interactive': 'One-time code'
+      'keyboard-interactive': 'One-time code',
+      'gssapi-with-mic': 'Kerberos (GSSAPI)',
+      hostbased: 'Host-based'
     })
   })
 
@@ -100,7 +104,7 @@ describe('the stored form of a way to log in', () => {
 
   it.each([
     ['nothing', ''],
-    ['an unknown method', 'gssapi-with-mic'],
+    ['an unknown method', 'gssapi-keyex'],
     ['an unknown second step', 'publickey,telepathy'],
     ['an unknown first step', 'telepathy,publickey'],
     ['an empty step', 'publickey,'],

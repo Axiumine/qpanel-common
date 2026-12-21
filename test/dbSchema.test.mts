@@ -13,6 +13,8 @@ import {
   ENVIRONMENTS,
   INVOICE_FREQUENCIES,
   type InvoiceFrequency,
+  SERVICE_CREDENTIAL_KINDS,
+  type ServiceCredentialKind,
   SSH_KEY_KINDS,
   type SshKeyKind
 } from '../src/db/schema.mts'
@@ -47,6 +49,11 @@ describe('the enums of the database', () => {
   it('lists the SSH key kinds in the order of the qpanel.ssh_key_kind enum', () => {
     expect(SSH_KEY_KINDS).toEqual(['key', 'security_key', 'certificate'])
     expectTypeOf<SshKeyKind>().toEqualTypeOf<'key' | 'security_key' | 'certificate'>()
+  })
+
+  it('lists the credential kinds in the order of the qpanel.service_credential_kind enum', () => {
+    expect(SERVICE_CREDENTIAL_KINDS).toEqual(['control_panel', 'sftp', 'ftp', 'api_key', 'other'])
+    expectTypeOf<ServiceCredentialKind>().toEqualTypeOf<'control_panel' | 'sftp' | 'ftp' | 'api_key' | 'other'>()
   })
 
   it('derives the union types from the constants', () => {
@@ -84,6 +91,12 @@ describe('the Database type', () => {
       | 'sshUser'
       | 'sshLogin'
       | 'sshKey'
+      | 'sshAddress'
+      | 'sshHostKey'
+      | 'sshIdentity'
+      | 'sshUserIdentity'
+      | 'serviceCredential'
+      | 'domainReminder'
     >()
   })
 
@@ -98,6 +111,10 @@ describe('the Database type', () => {
         | 'ssh_key.private_key'
         | 'ssh_key.passphrase'
         | 'ssh_key.pin'
+        | 'service_credential.secret'
+        | 'ssh_identity.private_key'
+        | 'ssh_identity.passphrase'
+        | 'ssh_identity.pin'
       ciphertext: Buffer
       iv: Buffer
       authTag: Buffer
