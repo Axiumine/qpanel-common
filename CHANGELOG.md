@@ -8,9 +8,18 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-22
+
+Released by pushing the tag `v0.17.1`. The first published 0.17: its content is what 0.17.0 below describes.
+
+### Fixed
+
+- `release.yml` passes `INFISICAL_URL` and `INFISICAL_CA_CERTS` to `gates.yml`, without which the `qodana` job cannot read its
+  token. **Ships no change to `dist/`.**
+
 ## [0.17.0] - 2026-12-21
 
-Released by pushing the tag `v0.17.0`.
+**Never published**: the release run of the tag `v0.17.0` failed in the `qodana` job, and a `v*` tag cannot be moved. Use 0.17.1.
 
 ⚠️ **Breaking for callers of the Keygrip commands** (`qpanel-db-setup`): `seedKeygrip`, `rotateKeygrip` and `retireKeygrip` now
 need a store with `set` and `del` (`KeygripCasStore`) and keys with `keygripClaim` (`KeygripWriteKeys`).
