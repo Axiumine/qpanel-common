@@ -486,6 +486,49 @@ export function keygripSigningOrder(
   return [previous, signer as KeygripKey, ...rest]
 }
 
+/** The signing secrets of a running service, kept in the order `keygripSigningOrder` answers. */
+export interface KeygripRing {
+  /** One array for the life of the ring, changed in place: `new Keygrip(materials, …)` keeps a reference to it. */
+  readonly materials: string[]
+  /** Takes a new key set, from `watchKeygrip`'s `onChange`. */
+  use(keys: readonly KeygripKey[]): void
+  /** Ends the wait for the end of a signing delay. */
+  stop(): void
+}
+
+/**
+ * Holds the key set a service signs with: fills `materials` from `keys` in signing order and, while a new key is held back,
+ * applies the order again when its delay ends, on a timer that does not keep the process alive.
+ */
+export function createKeygripRing(
+  keys: readonly KeygripKey[],
+  { now = () => new Date(), delayMs = KEYGRIP_SIGN_DELAY_MS }: { now?: () => Date; delayMs?: number } = {}
+): KeygripRing {
+  const materials: string[] = []
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const use = (next: readonly KeygripKey[]): void => {
+    const at = now()
+    const ordered = keygripSigningOrder(next, at, delayMs)
+
+    clearTimeout(timer)
+    materials.splice(0, materials.length, ...ordered.map((key) => key.material))
+
+    // The signer is another than the stored one only while the newest key is held back.
+    if (ordered[0] === next[0]) return
+
+    const remaining = Date.parse((next[0] as KeygripKey).createdAt) + delayMs - at.getTime()
+
+    // Capped at one delay: a clock behind the one that minted the key must not put the change off further.
+    timer = setTimeout(() => use(next), Math.min(remaining, delayMs))
+    timer.unref()
+  }
+
+  use(keys)
+
+  return { materials, use, stop: () => clearTimeout(timer) }
+}
+
 /** The commands a watch takes: the record is read, and the holder is written, kept alive and removed. */
 export interface KeygripWatchStore extends KeygripReadStore {
   hSet(key: string, value: Record<string, string>): Promise<unknown>

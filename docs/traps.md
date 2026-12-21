@@ -86,7 +86,7 @@ tokens and of Keygrip.
 
 ⚠️ **The Keygrip record changes only by compare-and-set** (`commitKeygrip`): claim the next version with `SET NX`, read again,
 write, `DEL` the claim. Without `MULTI` or Lua that order is the whole guarantee: a new command that writes the record goes
-through it, never through `writeKeygrip`. `watchKeygrip` and `keygripSigningOrder` go together: a signer that skips the order
+through it, never through `writeKeygrip`. `watchKeygrip` and `createKeygripRing` (or `keygripSigningOrder`) go together: a signer that skips the order
 signs with a key its siblings have not read yet.
 
 ⚠️ **A session hash is signed, and `readSessionHash` is the only door it is read through** (S-01, ADR-053). `createKeyspace(prefix, sessions)` takes the signer (a
