@@ -147,6 +147,14 @@ function keyPath(location: string): string {
   return location.replaceAll('%', '%%')
 }
 
+// ⚠️ A path with a `%` does not go by `-i`: `ssh` looks for a `-i` file before it expands the name, so it drops the doubled
+// name as missing, and a single `%` then stops it. The `IdentityFile` option is only expanded, and is read as a config line is.
+function identityArgument(location: string): string {
+  return location.includes('%')
+    ? `-o ${shellQuote(`IdentityFile="${configText(keyPath(location))}"`)}`
+    : `-i ${shellQuote(location)}`
+}
+
 // The host and the numbers were checked: nothing here needs quoting, and `Match exec` takes it as it is.
 function knockCommand({ host, knockDelayMs }: SshHostDescription, ports: readonly KnockPort[]): string {
   const delay = knockDelayMs === null ? [] : ['-d', String(knockDelayMs)]
@@ -203,7 +211,7 @@ function authOptions(target: SshHostDescription, steps: readonly SshAuthMethod[]
 
   if (!steps.includes('publickey')) return ['-o PubkeyAuthentication=no', ...preferred]
 
-  const identities = target.keyLocations.map((location) => `-i ${shellQuote(keyPath(location))}`)
+  const identities = target.keyLocations.map(identityArgument)
 
   return identities.length === 0 ? preferred : [...identities, '-o IdentitiesOnly=yes', ...preferred]
 }

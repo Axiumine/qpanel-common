@@ -438,7 +438,18 @@ describe('SSH outputs, fuzzed', () => {
         (username, keys) => {
           const outputs = buildSshOutputs(sshInput(username, 'web.example.test', keys))
           const args = shellCall(outputById(outputs, 'ssh.command.0').text, 'ssh').args
-          const identities = args.flatMap((arg, at) => (args[at - 1] === '-i' ? [expandPercent(arg)] : []))
+          // A `-i` file is looked for before it is expanded, so it must hold no `%`; an `IdentityFile` option is read as a config line.
+          const identities = args.flatMap((arg, at) => {
+            if (args[at - 1] === '-i') {
+              expect(arg).not.toContain('%')
+
+              return [arg]
+            }
+
+            const option = /^IdentityFile="(.*)"$/s.exec(arg)
+
+            return option === null ? [] : [expandPercent((option[1] as string).replaceAll('\\\\', '\\'))]
+          })
           const config = outputById(outputs, 'ssh.config').text.split('\n')
           // Inside the quotes of a config argument `ssh` reads `\\` as one backslash.
           const configured = config.flatMap((line) => {

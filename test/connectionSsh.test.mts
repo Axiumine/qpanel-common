@@ -1,9 +1,11 @@
+import { userInfo } from 'node:os'
+
 import { describe, expect, it } from 'vitest'
 
 import type { SshAuthMethod } from '../src/catalogues/ssh.mts'
 import { buildSshOutputs, knownHostsLines, type SshHostDescription, type SshInput } from '../src/connection/ssh.mts'
 import { ConnectionInputError, type ConnectionOutput } from '../src/connection/types.mts'
-import { HOSTILE_TEXTS, shellCall } from './support/connection.mts'
+import { HOSTILE_TEXTS, identityFiles, shellCall } from './support/connection.mts'
 
 function host(overrides: Partial<SshHostDescription> = {}): SshHostDescription {
   return {
@@ -81,9 +83,32 @@ describe('the ssh command of each way to log in', () => {
   it('doubles a percent sign in a key path, which ssh would expand', () => {
     const found = outputs({ target: host({ keyLocations: ['/spare/100%h'] }) })
 
-    expect(text(found, 'ssh.command.0')).toContain("-i '/spare/100%%h' ")
+    expect(text(found, 'ssh.command.0')).toContain(`-o 'IdentityFile="/spare/100%%h"' -o IdentitiesOnly=yes `)
     expect(text(found, 'ssh.config')).toContain('IdentityFile "/spare/100%%h"')
   })
+
+  it('writes by -i the key paths with no percent sign, and by IdentityFile the others, in their order', () => {
+    const found = outputs({ target: host({ keyLocations: ['/a', '/b%', '/c'] }) })
+
+    expect(text(found, 'ssh.command.0')).toContain(`-i '/a' -o 'IdentityFile="/b%%"' -i '/c' -o IdentitiesOnly=yes `)
+  })
+
+  // What the real client makes of the command and of the config: nothing is resolved or connected to, the proxy command ends
+  // at once, and `-v` names every key file `ssh` is about to open, whether it is there or not. A `-i` for any of these would
+  // fail this: `ssh` drops the doubled name as a file that does not exist.
+  it.each(['/spare/100%h', '/spare/a%%b c', "/spare/it's #1 %d", 'C:\\spare\\100%x', '~/keys/%'])(
+    'gives the real ssh the key file %j, by the command and by the config block',
+    (path) => {
+      const found = outputs({ target: host({ keyLocations: [path] }) })
+      const offline = '-F "$config" -v -o BatchMode=yes -o ProxyCommand=/bin/true'
+      const command = `ssh() { command ssh ${offline} "$@"; }\n${text(found, 'ssh.command.0') as string}`
+      const block = `command ssh ${offline} web-1-deploy`
+      const opened = path.replace('~', userInfo().homedir)
+
+      expect(identityFiles(command, '')).toEqual([opened])
+      expect(identityFiles(block, `${text(found, 'ssh.config') as string}\n`)).toEqual([opened])
+    }
+  )
 
   it.each([
     ['bare', '2001:db8::1'],
@@ -100,9 +125,12 @@ describe('the ssh command of each way to log in', () => {
     (path) => {
       const command = text(outputs({ target: host({ keyLocations: [path] }) }), 'ssh.command.0') as string
 
+      const identity = path.includes('%')
+        ? ['-o', `IdentityFile="${path.replaceAll('%', '%%').replaceAll('\\', '\\\\')}"`]
+        : ['-i', path]
+
       expect(shellCall(command, 'ssh').args).toEqual([
-        '-i',
-        path.replaceAll('%', '%%'),
+        ...identity,
         '-o',
         'IdentitiesOnly=yes',
         '-o',
