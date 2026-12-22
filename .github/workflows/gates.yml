@@ -100,11 +100,6 @@ jobs:
     # local pre-push figures come from. This stays a cap and not a removal: a hung job still
     # dies, it does not run for six hours.
     timeout-minutes: 120
-    env:
-      # Throwaway values for a cluster that lives and dies with this job. They are not secrets and are
-      # never used anywhere else.
-      CI_REDIS_PASSWORD: throwaway-redis-admin-password
-      CI_REDIS_USER_PASSWORD: throwaway-redis-dev-user-password
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,6 +107,16 @@ jobs:
           # The whole history: the documentation-only decision compares this commit with an older one.
           fetch-depth: 0
           persist-credentials: false
+
+      # Throwaway values for a cluster that lives and dies with this job, made here and written nowhere in the repository.
+      - name: Make the passwords of the throwaway cluster
+        run: |
+          set -euo pipefail
+          for name in CI_REDIS_PASSWORD CI_REDIS_USER_PASSWORD; do
+            value="$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
 
       - name: Is there a package yet
         id: scaffold

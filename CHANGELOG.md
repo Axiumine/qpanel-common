@@ -8,9 +8,18 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-22
+
+Released by pushing the tag `v0.17.2`. The first published 0.17: its content is what 0.17.0 below describes.
+
+### Changed
+
+- The CI job makes the passwords of its throwaway Redis cluster at run time, instead of spelling them in `gates.yml`, where
+  Qodana read them as hardcoded passwords. **Ships no change to `dist/`.**
+
 ## [0.17.1] - 2026-12-22
 
-Released by pushing the tag `v0.17.1`. The first published 0.17: its content is what 0.17.0 below describes.
+**Never published**: the release run of the tag `v0.17.1` failed in the `qodana` job. Use 0.17.2.
 
 ### Fixed
 
