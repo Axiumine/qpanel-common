@@ -8,9 +8,18 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-22
+
+Released by pushing the tag `v0.18.1`. The first published 0.18: its content is what 0.18.0 below describes.
+
+### Fixed
+
+- A regular expression of `catalogues/service` no longer escapes a `]` that needs no backslash, which Qodana reports. It matches
+  the same text.
+
 ## [0.18.0] - 2026-12-22
 
-Released by pushing the tag `v0.18.0`.
+**Never published**: the release run of the tag `v0.18.0` failed in the `qodana` job, and a `v*` tag cannot be moved. Use 0.18.1.
 
 ### Added
 
