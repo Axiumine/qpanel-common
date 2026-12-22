@@ -1,6 +1,7 @@
 # qpanel-common
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-common/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-common)
+[![OpenSSF Best Practices of qPanel](https://www.bestpractices.dev/projects/17444/badge)](https://www.bestpractices.dev/projects/17444)
 
 qPanel shared library: DB types, encryption, session helpers, connection builders.
 
