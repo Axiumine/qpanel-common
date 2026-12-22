@@ -9,10 +9,9 @@
 # Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
 # mutation testing (100) and Qodana run in CI on a `v*` tag only.
 #
-# Coverage proves the lines ran. Mutation proves the assertions actually catch a
-# change in them. Neither number may be lowered: if one goes red the fix is a
-# test, a deleted dead branch, or — for a provably equivalent mutant — a
-# documented `// Stryker disable next-line <Mutator>: <why>`.
+# Coverage proves the lines ran. Mutation proves the assertions actually catch a change in them. Both are CI gates, not
+# gates of this hook, and neither number may be lowered: if one goes red the fix is a test, a deleted dead branch, or, for a
+# provably equivalent mutant, a documented `// Stryker disable next-line <Mutator>: <why>`.
 #
 # Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 #
