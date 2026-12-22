@@ -64,9 +64,9 @@ describe('isValidCodiceFiscale', () => {
     expect([...LETTERS].filter((letter) => isValidCodiceFiscale(`RSSMRA85T10A562${letter}`))).toEqual(['S'])
   })
 
-  it('takes the eleven digits of a company, whatever its last one is', () => {
+  it('takes the eleven digits of a company only with their check digit', () => {
     expect(isValidCodiceFiscale('00743110157')).toBe(true)
-    expect(isValidCodiceFiscale('00743110158')).toBe(true)
+    expect(isValidCodiceFiscale('00743110158')).toBe(false)
   })
 
   it.each([

@@ -61,6 +61,7 @@ export interface RateLimitPolicy {
  * - `emailConfirm`: `confirmEmailChange` attempts per client address per hour. The token is 256 bits, so the limit is not what
  *   keeps a guess from succeeding: it keeps an address from hashing and looking up tokens for ever. The bucket `email-confirm`
  *   is no prefix of `email-change`, nor the other way round.
+ * - `sshKnock`: port knocks the panel sends, per admin per minute: each one puts packets on the network towards a stored host.
  */
 export const RATE_LIMITS = {
   loginIp: { bucket: 'login:ip', limit: 20, windowSeconds: 900 },
@@ -75,7 +76,8 @@ export const RATE_LIMITS = {
   emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 },
   passwordChange: { bucket: 'password-change', limit: 10, windowSeconds: 3600 },
   passwordConfirm: { bucket: 'password-confirm', limit: 10, windowSeconds: 3600 },
-  emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }
+  emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 },
+  sshKnock: { bucket: 'ssh-knock', limit: 10, windowSeconds: 60 }
 } as const satisfies Record<string, RateLimitPolicy>
 
 /**

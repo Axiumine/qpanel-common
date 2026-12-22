@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { buildConnectionOutputs } from '../src/connection/outputs.mts'
 import { primaryNode, resolveConnection, type ResolvedConnection, textParam } from '../src/connection/resolve.mts'
-import { ConnectionInputError, MASK } from '../src/connection/types.mts'
+import { ConnectionInputError, MASK, type NodeChoice, type NodeDescription } from '../src/connection/types.mts'
+import type { DbTopology } from '../src/db/schema.mts'
 import { connectionInput, CONTROL_TEXTS } from './support/connection.mts'
 
 function captureError(action: () => unknown): unknown {
@@ -475,5 +476,89 @@ describe('textParam', () => {
     expect(textParam({ authSource: null }, 'authSource')).toBeNull()
     expect(textParam({ authSource: ['admin'] }, 'authSource')).toBeNull()
     expect(textParam({ other: 'admin' }, 'authSource')).toBeNull()
+  })
+})
+
+describe('resolveConnection: the choice of nodes', () => {
+  // One node per role, `n<position>` its host.
+  const nodesOf = (...roles: (string | null | undefined)[]): NodeDescription[] =>
+    roles.map((nodeRole, position) => ({
+      host: `n${position}`,
+      port: 5432,
+      position,
+      ...(nodeRole === undefined ? {} : { nodeRole })
+    }))
+
+  const hosts = (nodes: NodeDescription[], nodeChoice?: NodeChoice, topology: DbTopology = 'cluster'): string[] =>
+    resolveConnection(
+      connectionInput('postgres', { instance: { topology }, nodes, ...(nodeChoice === undefined ? {} : { nodeChoice }) })
+    ).nodes.map((node) => node.host)
+
+  const mixed = nodesOf('replica', 'proxy', 'witness', 'quorum', 'primary', null, undefined, 'router')
+
+  it.each([['left out', undefined] as const, ['first', 'first'] as const])(
+    'keeps the order of the positions, whatever the roles, when the choice is %s',
+    (_label, choice) => {
+      expect(hosts(mixed, choice)).toEqual(['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'])
+    }
+  )
+
+  it('puts the node that takes writes first, then what forwards to it, then the others as listed', () => {
+    expect(hosts(mixed, 'by_role')).toEqual(['n4', 'n1', 'n7', 'n0', 'n3', 'n5', 'n6'])
+  })
+
+  it('reads master as a writer, router, proxy and mongos as front, in either case', () => {
+    expect(hosts(nodesOf('data', 'mongos', 'MASTER'), 'by_role')).toEqual(['n2', 'n1', 'n0'])
+    expect(hosts(nodesOf('data', 'Router', 'Primary'), 'by_role')).toEqual(['n2', 'n1', 'n0'])
+    expect(hosts(nodesOf('data', 'proxy'), 'by_role')).toEqual(['n1', 'n0'])
+  })
+
+  it('orders by position before it looks at the roles', () => {
+    const nodes = nodesOf('data', 'data', 'primary').reverse()
+
+    expect(hosts(nodes, 'by_role')).toEqual(['n2', 'n0', 'n1'])
+  })
+
+  it.each(['witness', 'arbiter', 'arbitrator', 'sentinel', 'Witness'])('leaves out a %s, which holds no data', (role) => {
+    expect(hosts(nodesOf(role, 'data'), 'by_role')).toEqual(['n1'])
+  })
+
+  it('keeps only the Sentinels of a Sentinel deployment, which are what a client asks', () => {
+    expect(hosts(nodesOf('data', 'sentinel', 'primary', 'Sentinel'), 'by_role', 'sentinel')).toEqual(['n1', 'n3'])
+  })
+
+  it('keeps every node of a Sentinel deployment, as listed, when none is marked as a Sentinel', () => {
+    expect(hosts(nodesOf('data', 'primary', 'witness'), 'by_role', 'sentinel')).toEqual(['n0', 'n1', 'n2'])
+  })
+
+  it('refuses an instance of which no node holds data', () => {
+    expectInputError(() => hosts(nodesOf('arbiter', 'witness'), 'by_role'), 'The instance has no node that holds data')
+  })
+
+  it('takes a MongoDB DNS seed list with no nodes', () => {
+    const resolved = resolveConnection(
+      connectionInput('mongodb', { instance: { srvHost: 'seed.example.test' }, nodes: [], nodeChoice: 'by_role' })
+    )
+
+    expect(resolved.nodes).toEqual([])
+  })
+
+  it.each(['by-role', '', null])('refuses the choice %j', (choice) => {
+    expectInputError(() => hosts(nodesOf('data'), choice as NodeChoice), 'Node choice is not a known choice')
+  })
+
+  it('reads a role that is not text as an unknown one', () => {
+    const nodes = [{ ...(nodesOf('data')[0] as NodeDescription), nodeRole: 7 as unknown as string }]
+
+    expect(hosts(nodes, 'by_role')).toEqual(['n0'])
+  })
+
+  it('names the writer in every single-host output', () => {
+    const nodes = nodesOf('replica', 'primary')
+    const uri = (nodeChoice: NodeChoice): string | undefined =>
+      buildConnectionOutputs(connectionInput('postgres', { nodes, nodeChoice }))[0]?.text
+
+    expect(uri('first')).toContain('@n0:5432/')
+    expect(uri('by_role')).toContain('@n1:5432/')
   })
 })

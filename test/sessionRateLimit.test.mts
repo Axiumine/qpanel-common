@@ -20,21 +20,27 @@ const policy: RateLimitPolicy = { bucket: 'b', limit: 3, windowSeconds: 60 }
 
 describe('RATE_LIMITS', () => {
   it('holds the decided ceilings and windows', () => {
-    expect(RATE_LIMITS).toEqual({
-      loginIp: { bucket: 'login:ip', limit: 20, windowSeconds: 900 },
-      loginEmail: { bucket: 'login:email', limit: 50, windowSeconds: 3600 },
-      loginFailure: { bucket: 'login:failure', limit: 10, windowSeconds: 3600 },
-      loginGlobal: { bucket: 'login:global', limit: 300, windowSeconds: 3600 },
-      refreshToken: { bucket: 'refresh:token', limit: 20, windowSeconds: 60 },
-      refreshFamily: { bucket: 'refresh:family', limit: 20, windowSeconds: 3600 },
-      revealSecret: { bucket: 'reveal', limit: 30, windowSeconds: 60 },
-      setup: { bucket: 'setup', limit: 10, windowSeconds: 3600 },
-      setupStatus: { bucket: 'setup-status', limit: 60, windowSeconds: 60 },
-      emailChange: { bucket: 'email-change', limit: 5, windowSeconds: 3600 },
-      passwordChange: { bucket: 'password-change', limit: 10, windowSeconds: 3600 },
-      passwordConfirm: { bucket: 'password-confirm', limit: 10, windowSeconds: 3600 },
-      emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }
-    })
+    // A row per policy: name, bucket, limit, window in seconds.
+    const rows = Object.entries(RATE_LIMITS).map(([name, { bucket, limit, windowSeconds }]) =>
+      [name, bucket, limit, windowSeconds].join(' ')
+    )
+
+    expect(rows).toEqual([
+      'loginIp login:ip 20 900',
+      'loginEmail login:email 50 3600',
+      'loginFailure login:failure 10 3600',
+      'loginGlobal login:global 300 3600',
+      'refreshToken refresh:token 20 60',
+      'refreshFamily refresh:family 20 3600',
+      'revealSecret reveal 30 60',
+      'setup setup 10 3600',
+      'setupStatus setup-status 60 60',
+      'emailChange email-change 5 3600',
+      'passwordChange password-change 10 3600',
+      'passwordConfirm password-confirm 10 3600',
+      'emailConfirm email-confirm 20 3600',
+      'sshKnock ssh-knock 10 60'
+    ])
   })
 
   it('never has a bucket that is a prefix of another', () => {

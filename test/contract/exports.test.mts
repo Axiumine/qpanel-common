@@ -51,6 +51,13 @@ const PUBLIC_API: Record<string, string[]> = {
     'isRedisAclRule',
     'parseMongoRole'
   ],
+  './catalogues/service': [
+    'SERVICE_URL_MAX_LENGTH',
+    'SERVICE_VERSION_MAX_LENGTH',
+    'isRepositoryUrl',
+    'isServiceUrl',
+    'isServiceVersion'
+  ],
   './catalogues/ssh': [
     'KNOCK_MAX_DELAY_MS',
     'KNOCK_MAX_OPEN_SECONDS',

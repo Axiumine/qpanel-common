@@ -46,10 +46,10 @@ export function isValidPartitaIva(value: string): boolean {
 
 /**
  * `true` for a codice fiscale: 16 characters of which the last is the check letter of the other fifteen, or the 11 digits of a
- * company's (or a provisional) one, whose check digit is not looked at.
+ * company's (or a provisional) one, with the check digit of a partita IVA.
  */
 export function isValidCodiceFiscale(value: string): boolean {
-  if (ELEVEN_DIGITS.test(value)) return true
+  if (isValidPartitaIva(value)) return true
 
   if (!TAX_CODE.test(value)) return false
 

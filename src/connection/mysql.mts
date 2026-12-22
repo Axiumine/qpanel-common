@@ -76,7 +76,7 @@ function createScript(r: ResolvedConnection): string {
 
 /**
  * The outputs for a MySQL user: URIs, the `mysql` command, the JDBC URL, the `mysql2` snippet, env blocks and the create
- * script. They name the node with the lowest position.
+ * script. They name the first node (`nodeChoice`).
  */
 export function mysqlOutputs(r: ResolvedConnection): ConnectionOutput[] {
   const { host, port } = primaryNode(r)

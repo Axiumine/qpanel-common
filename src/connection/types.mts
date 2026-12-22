@@ -46,13 +46,15 @@ export interface InstanceDescription {
 }
 
 /**
- * One `db_instance_node`. The nodes are listed in `position` order, the first being the one a single-host output names.
- * `host` is a DNS name, an IPv4 address or an IPv6 address, bare (as the services store it) or in brackets.
+ * One `db_instance_node`. The nodes are listed in `position` order, the first being the one a single-host output names,
+ * unless `ConnectionInput.nodeChoice` says otherwise. `host` is a DNS name, an IPv4 address or an IPv6 address, bare (as the services store it) or in brackets.
  */
 export interface NodeDescription {
   readonly host: string
   readonly port: number
   readonly position: number
+  /** `db_instance_node.node_role`, free text. Read only when `nodeChoice` is `by_role`. */
+  readonly nodeRole?: string | null
 }
 
 /** One `app_database_user` or `db_account`: who connects, with which roles. */
@@ -66,6 +68,14 @@ export interface UserDescription {
   readonly authDatabase: string | null
 }
 
+/**
+ * How the nodes are chosen and ordered. `first`: as they are listed, by `position`. `by_role`: the node that takes writes
+ * first (`primary` or `master`), then a `router`, `proxy` or `mongos`, then the others as listed, an unknown role among them;
+ * a `witness`, `arbiter`, `arbitrator` or `sentinel` is left out. In a Sentinel topology a client talks to the Sentinels, so
+ * the nodes marked `sentinel` are the ones kept, when there are any.
+ */
+export type NodeChoice = 'first' | 'by_role'
+
 export interface ConnectionInput {
   readonly instance: InstanceDescription
   readonly nodes: readonly NodeDescription[]
@@ -77,6 +87,8 @@ export interface ConnectionInput {
   readonly user: UserDescription
   /** The revealed password, or `null` before the reveal: every output then carries `MASK` where the password goes. */
   readonly password: string | null
+  /** `first` when left out. */
+  readonly nodeChoice?: NodeChoice
 }
 
 export type OutputKind = 'uri' | 'command' | 'env' | 'snippet' | 'script'

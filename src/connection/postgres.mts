@@ -58,7 +58,7 @@ function createScript(r: ResolvedConnection): string {
 
 /**
  * The outputs for a PostgreSQL user: URIs, `psql`, the driver snippets, env blocks and the create script. They name the
- * node with the lowest position, and the database `postgres` for an account that names none.
+ * first node (`nodeChoice`), and the database `postgres` for an account that names none.
  */
 export function postgresOutputs(r: ResolvedConnection): ConnectionOutput[] {
   const { host, port } = primaryNode(r)
