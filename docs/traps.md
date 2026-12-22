@@ -74,6 +74,10 @@ run the shell outputs through `bash`, the snippets through a fake driver and the
 comparison. A privilege or ACL rule the catalogue does not accept is counted in a comment, never written. `password: null` writes the
 fixed `MASK`, never a part of the secret, and `ConnectionInputError` never quotes a value.
 
+⚠️ **A key path with `%` never goes by `ssh -i`.** `ssh` checks that a `-i` file exists before it expands `%`, so `-i 'a%%b'` is
+dropped with a warning, and `-i 'a%b'` stops the run (`unknown key`). Both the command (`-o IdentityFile=`) and the config block
+write `%%`, and `test/connectionSsh.test.mts` asks the real `ssh` which file it opens.
+
 ⚠️ **A user name with `\` or `$`, the target's or a jump's, is never written on a command line.** OpenSSH 10.6 refuses both
 characters there, and `ssh` hands a `-J` jump to a shell, so no escaping is right for every version: the command goes by the config alias (`SHELL_READ` in
 `ssh.mts`). The default node order is pinned by the digests of `test/connectionDefaultNodes.test.mts` (parent ADR-034).

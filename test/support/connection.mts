@@ -100,6 +100,20 @@ export function shellCall(command: string, program: string): { args: string[]; p
   return { args, pgpassword, pgsslmode }
 }
 
+/**
+ * Runs a shell script that calls the real `ssh` with `-v`, with `config` written to the file named in `$config`, and returns the key
+ * files `ssh` says it is about to open, the names its log doubles backslashes in put back. `ssh` fails at the end (there is no
+ * server), which is expected: what counts is what it read before.
+ */
+export function identityFiles(script: string, config: string): string[] {
+  const shell = `config=$(mktemp) && printf '%s' "$CONFIG" > "$config" && export config && { bash -c "$SCRIPT" 2>&1 || true; } && rm -f "$config"`
+  const log = bash(shell, { CONFIG: config, SCRIPT: script })
+
+  return [...log.matchAll(/^debug1: identity file (.*?) type -?\d+\r?$/gm)]
+    .map(([, file]) => (file as string).replaceAll('\\\\', '\\'))
+    .filter((file) => !file.endsWith('-cert'))
+}
+
 /** Sources an env block the way a shell or dotenv would, and returns the variables it sets. Comment lines set nothing. */
 export function envVariables(block: string, names: readonly string[]): Record<string, string> {
   const script = `set -a\neval "$BLOCK"\n${names.map((name) => `if [ "\${${name}+set}" ]; then printf '${name}=%s\\0' "$${name}"; fi`).join('\n')}\n`
