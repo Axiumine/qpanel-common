@@ -597,8 +597,9 @@ function liveHolder(text: string, now: Date): KeygripHolder | undefined {
 }
 
 /**
- * Polls the record, at once and then every `intervalMs` after the last poll ended: hands a new version to `onChange`, and
- * records `{ service, version }` in the holders hash, which expires when every watcher has stopped. An error keeps the keys
+ * Polls the record, at once and then every `intervalMs` after the last poll ended: hands a changed record to `onChange` (a
+ * new version, or other keys under the version it had, as after the record was lost and seeded again), and records
+ * `{ service, version }` in the holders hash, which expires when every watcher has stopped. An error keeps the keys
  * already handed over. The timer does not keep the process alive.
  */
 export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
@@ -615,6 +616,9 @@ export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
   const field = JSON.stringify([service, instance])
   const ttlSeconds = Math.max(HOLDER_MIN_SECONDS, Math.ceil((intervalMs * 3) / 1000))
   let version = options.version
+  // The `wrapped` of the record the keys came from: a record lost and seeded again has the same version and other keys. It is
+  // kept in memory only.
+  let sealed: string | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let pruned = false
@@ -628,12 +632,16 @@ export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
   }
 
   const reload = async (): Promise<void> => {
-    const record = await readKeygrip(client, keys, kek)
+    const { record, fields } = await readStored(client, keys, kek)
+    // Told a version at boot, the watch takes the first record it reads under it as the one the service booted with.
+    const same = record.version === version && (sealed === undefined || sealed === fields['wrapped'])
 
-    if (record.version === version) return
+    if (!same) {
+      await onChange({ version: record.version, keys: record.keys })
+      version = record.version
+    }
 
-    await onChange({ version: record.version, keys: record.keys })
-    version = record.version
+    sealed = fields['wrapped']
   }
 
   // A process that was killed leaves its field, and the others keep the hash alive: each new watch clears the dead ones, once.
