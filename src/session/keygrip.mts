@@ -619,6 +619,8 @@ export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
   // The `wrapped` of the record the keys came from: a record lost and seeded again has the same version and other keys. It is
   // kept in memory only.
   let sealed: string | undefined
+  // A read failed before the first good one: the record may have been seeded again since the boot read.
+  let missed = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let pruned = false
@@ -632,11 +634,15 @@ export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
   }
 
   const reload = async (): Promise<void> => {
-    const { record, fields } = await readStored(client, keys, kek)
-    // Told a version at boot, the watch takes the first record it reads under it as the one the service booted with.
-    const same = record.version === version && (sealed === undefined || sealed === fields['wrapped'])
+    const { record, fields } = await readStored(client, keys, kek).catch((error: unknown) => {
+      missed = true
+      throw error
+    })
+    // Told a version at boot, the watch takes the first record it reads under it as the one the service booted with, unless
+    // a read failed before it.
+    const known = sealed === undefined ? !missed : sealed === fields['wrapped']
 
-    if (!same) {
+    if (record.version !== version || !known) {
       await onChange({ version: record.version, keys: record.keys })
       version = record.version
     }

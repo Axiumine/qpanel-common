@@ -136,6 +136,23 @@ describe('watchKeygrip', () => {
     expect(errors).toEqual([])
   })
 
+  it('hands over what it reads under the told version after a first read that failed, once', async () => {
+    await fake.del(keys.keygrip())
+    watch({ version: 1 })
+    await pass()
+
+    expect(changes).toEqual([])
+    expect(errors).toHaveLength(1)
+
+    await seedKeygrip(fake, keys, KEK, NOW)
+    await pass(INTERVAL)
+    await pass(INTERVAL)
+
+    expect(changes.map(({ version }) => version)).toEqual([1])
+    expect(changes[0]?.keys).toEqual((await readKeygrip(fake, keys, KEK)).keys)
+    expect(errors).toHaveLength(1)
+  })
+
   it('takes a record wrapped again as one change', async () => {
     watch({ version: 1 })
     await pass()
