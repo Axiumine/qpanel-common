@@ -112,10 +112,17 @@ describe('the ssh command of each way to log in', () => {
     }
   )
 
-  it('passes a directory user name with a backslash and a dollar to ssh as it is', () => {
-    const command = text(outputs({ target: host({ username: 'CORP\\svc$' }) }), 'ssh.command.0') as string
+  it.each(['CORP\\svc$', 'CORP\\ada', 'svc$'])('keeps the directory user name %j off the command line', (username) => {
+    const found = outputs({ target: host({ username }) })
+    const command = text(found, 'ssh.command.0') as string
 
-    expect(shellCall(command, 'ssh').args.at(-1)).toBe('CORP\\svc$@web1.example.net')
+    const alias = shellCall(command, 'ssh').args.at(-1) as string
+
+    expect(command).not.toContain(username)
+    expect(command).not.toContain('@')
+    expect(text(found, 'ssh.config')).toContain(`Host ${alias}\n`)
+    expect(found.get('ssh.command.0')?.label).toContain('needs the ~/.ssh/config block')
+    expect(text(found, 'ssh.config')).toContain(`  User ${username.replaceAll('\\', '\\\\')}\n`)
   })
 })
 
@@ -649,8 +656,8 @@ describe('knownHostsLines', () => {
   })
 })
 
-describe('a jump whose user name a shell would read', () => {
-  const NOTE = 'needs the ~/.ssh/config block: OpenSSH takes no \\ or $ in a jump user name on a command line'
+describe('a route with a user name a command line cannot carry', () => {
+  const NOTE = 'needs the ~/.ssh/config block: OpenSSH takes no \\ or $ in a user name on a command line'
   const gate = (username: string): SshHostDescription =>
     host({ name: 'Gate', host: 'gate.example.net', username, knockSequence: [{ port: 9000, protocol: 'udp' }] })
   const target = host({ port: 2022, keyLocations: ['~/keys/first'] })
@@ -690,8 +697,15 @@ describe('a jump whose user name a shell would read', () => {
     }
   )
 
-  it('keeps -J for a jump user name no shell reads, whatever the target is called', () => {
+  it('goes by the alias for such a target behind a jump with a plain name', () => {
     const found = outputs({ jumps: [gate('name@corp.example')], target: host({ username: 'CORP\\svc$' }) })
+
+    expect(text(found, 'ssh.command.0')).not.toContain('-J')
+    expect(found.get('ssh.command.0')?.label).toBe(`Log in with public key; ${NOTE}`)
+  })
+
+  it('keeps -J when no user name of the route would be read', () => {
+    const found = outputs({ jumps: [gate('name@corp.example')], target: host({ username: 'deploy' }) })
 
     expect(text(found, 'ssh.command.0')).toContain("-J 'name@corp.example@gate.example.net:22'")
     expect(found.get('ssh.command.0')?.label).toBe('Log in with public key')
