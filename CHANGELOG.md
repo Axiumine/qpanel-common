@@ -8,6 +8,9 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+- Repo plumbing, **ships no change to `dist/`**: the `qodana` job removes the `.idea` files its scan leaves in the checkout,
+  which the runner's own user may not delete.
+
 ## [0.17.3] - 2026-12-22
 
 Released by pushing the tag `v0.17.3`. The first published 0.17: its content is what 0.17.0 below describes.
