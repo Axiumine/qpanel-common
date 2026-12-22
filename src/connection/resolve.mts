@@ -47,8 +47,9 @@ const OTHER_RANK = 2
 /** The roles of a node that holds no data: a client that wants data is never pointed at one. */
 const NO_DATA_ROLES: ReadonlySet<string> = new Set(['witness', 'arbiter', 'arbitrator', 'sentinel'])
 
+// `String`, so that a role that is missing or not text is one more unknown role.
 function roleOf({ nodeRole }: NodeDescription): string {
-  return typeof nodeRole === 'string' ? nodeRole.toLowerCase() : ''
+  return String(nodeRole).toLowerCase()
 }
 
 function rankOf(node: NodeDescription): number {
