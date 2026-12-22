@@ -14,12 +14,9 @@
 #
 # ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
 #
-# Six of the pre-push gates run here, in the hook's own order. The ones that do not:
-#
-#   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
-#               a local-only gate; the hook is still the only place it runs.
-#   contract  — `yarn test:contract`, declared by qpanel-common alone. It stays hook-only:
-#               this workflow does not run it.
+# Coverage runs here on every pull request and on main; mutation and Qodana on a `v*` tag only (owner, 2026-12-22). No hook
+# runs a test. The one hook gate that does not run here is the exports contract (`yarn test:contract`), declared by
+# qpanel-common alone: it stays in `pre-push`.
 #
 # ⚠️ This copy is NOT byte-identical to the other packages' one: qpanel-common's integration
 # suite (`test/integration/`, part of `yarn test:cov` and `yarn test:mutation`) runs the session
@@ -35,7 +32,7 @@
 # `integration` one boots the real server against PostgreSQL and the Redis cluster, which
 # a runner does not have in this workflow. A package that cannot measure coverage on a
 # runner declares the hermetic subset as `test:unit`, this job runs that instead, and the
-# 100%-on-four-metrics coverage gate stays local, where the datastores are. Everywhere else
+# 100%-on-four-metrics coverage gate is run by hand, where the datastores are. Everywhere else
 # `yarn test:cov` runs in full. A package whose mutants cannot all be killed without a
 # datastore declares `test:mutation:ci` — the same config with the datastore-only patterns
 # dropped — and that is what runs here.
@@ -371,21 +368,21 @@ jobs:
           if-no-files-found: error
 
       # A package whose integration suite needs a datastore, and not a lowered threshold — a
-      # different gate, named as such. The coverage threshold is untouched and the hook still
-      # enforces it.
+      # different gate, named as such. The coverage threshold is untouched.
       - name: Gate 5 - unit suite, no coverage gate (yarn test:unit)
         if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.coverage == 'unit'
         run: yarn test:unit
 
       - name: Gate 6 - mutation score 100 (yarn test:mutation)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'full'
+        # Mutation on a release tag only (owner, 2026-12-22).
+        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'full'
         run: yarn test:mutation
 
       # The same config with the datastore-only patterns dropped. The break threshold is still
-      # 100 and nothing is excused; `.githooks/pre-push` still runs the full config where the
-      # datastores are.
+      # 100 and nothing is excused.
       - name: Gate 6 - mutation score 100 on the hermetic subset (yarn test:mutation:ci)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'ci'
+        # Mutation on a release tag only (owner, 2026-12-22).
+        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scripts.outputs.mutation == 'ci'
         run: yarn test:mutation:ci
 
       # The cluster is thrown away whatever happened above, cancelled and failed runs included.
@@ -457,6 +454,7 @@ jobs:
 
       # The Infisical settings are on this step alone: nothing that ran before it could see them.
       - name: Scan with Qodana
+        id: qodana
         env:
           INFISICAL_URL: ${{ secrets.INFISICAL_URL }}
           INFISICAL_CA_CERTS: ${{ secrets.INFISICAL_CA_CERTS }}
@@ -480,7 +478,7 @@ jobs:
       # The scan prints counts and a link that needs a login. This names the place of each finding, and nothing of what it
       # found: the log is public.
       - name: Name the findings
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.qodana.outcome == 'failure' }}
         run: python3 -I .github/tools/print-qodana-findings.py "$RUNNER_TEMP/qodana-results"
 
       # ⚠️ Keep last. The linter leaves `.idea` files the runner's own user may not delete, and the next checkout into this folder

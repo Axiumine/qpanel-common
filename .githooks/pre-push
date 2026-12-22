@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Seven gates, all blocking:
+# Five light gates, all blocking:
 #   1. semgrep   — SAST: vendored rules, native binary, offline (yarn semgrep:ci)
 #   2. trivy     — dependency advisories, HIGH+ , production tree only
 #   3. lint      — eslint + prettier --check over the whole tree (yarn lint:check)
 #   4. types     — src/, test/ and the vitest configs, no emit (yarn typecheck)
-#   5. coverage  — 100% on every metric (yarn test:cov)
-#   6. mutation  — 100% mutation score (yarn test:mutation)
-#   7. contract  — exports map exhaustive, every src/ file reachable (yarn test:contract)
+#   5. contract  — exports map exhaustive, every src/ file reachable (yarn test:contract)
+#
+# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
+# mutation testing (100) and Qodana run in CI on a `v*` tag only.
 #
 # Coverage proves the lines ran. Mutation proves the assertions actually catch a
 # change in them. Neither number may be lowered: if one goes red the fix is a
@@ -17,16 +18,16 @@
 #
 # This is a published library, not a Koa server, so there is no index.mts wiring to
 # cover. A new file is only reachable by consumers once it has its own package.json
-# `exports` entry — gate 7, `yarn test:contract`, is what guards that.
+# `exports` entry — gate 5, `yarn test:contract`, is what guards that.
 #
-# Ahead of all seven: node. Yarn 4 does not enforce `engines.node` — yarn classic exited 1
+# Ahead of all of them: node. Yarn 4 does not enforce `engines.node` — yarn classic exited 1
 # on a mismatch, and nothing else took over — so the check below is the enforcement.
 # Without the switch below, a push from a shell on the machine default node runs every
 # gate on the wrong runtime and fails, if it fails, under whatever banner that gate
 # prints, which is never what went wrong.
 #
 # A documentation-only push runs gates 1 to 3 alone (ADR-032 of the workspace, .githooks/docs-only.sh): a change
-# to nothing but a root *.md or a docs/**/*.md changes nothing the gates 4 to 7 read.
+# to nothing but a root *.md or a docs/**/*.md changes nothing the gates 4 and 5 read.
 #
 # Pre-scaffold: while the repo has no package.json there is nothing to gate, and the hook
 # says so and pushes. Once package.json exists every gate is mandatory.
@@ -130,7 +131,7 @@ PUSH BLOCKED — wrong node.
 
 node $(node -v 2> /dev/null || echo '(not found)') does not satisfy engines.node ^$REQUIRED_NODE, and nvm could
 not be used to switch — either it is not installed at \${NVM_DIR:-\$HOME/.nvm}/nvm.sh
-or that version is not installed. The seven gates below would all run on the
+or that version is not installed. The gates below would all run on the
 wrong runtime, so none of what they reported could be trusted.
 
 Fix it with:
@@ -190,7 +191,7 @@ fi
 # ---------------------------------------------------------------------------
 
 if [ -n "${SKIP_SEMGREP:-}" ]; then
-	echo 'pre-push [1/7]: Semgrep gate skipped — SKIP_SEMGREP is set.' >&2
+	echo 'pre-push [1/5]: Semgrep gate skipped — SKIP_SEMGREP is set.' >&2
 else
 	# $1 = what is wrong, $2… = the command(s) that fix it. A missing prerequisite
 	# blocks; it never warns and continues. A gate that steps aside when it cannot
@@ -228,7 +229,7 @@ else
 
 	SEMGREP_VERSION="$(semgrep --version 2> /dev/null | head -n 1 || true)"
 
-	echo "pre-push [1/7]: running the SAST gate (semgrep ${SEMGREP_VERSION:-unknown version})…"
+	echo "pre-push [1/5]: running the SAST gate (semgrep ${SEMGREP_VERSION:-unknown version})…"
 
 	if ! SEMGREP_SEND_METRICS=off SEMGREP_ENABLE_VERSION_CHECK=0 yarn semgrep:ci; then
 		cat >&2 <<'MSG'
@@ -251,7 +252,7 @@ MSG
 		exit 1
 	fi
 
-	echo 'pre-push [1/7]: Semgrep clean.'
+	echo 'pre-push [1/5]: Semgrep clean.'
 fi
 
 # ---------------------------------------------------------------------------
@@ -282,7 +283,7 @@ fi
 # ---------------------------------------------------------------------------
 
 if [ -n "${SKIP_TRIVY:-}" ]; then
-	echo 'pre-push [2/7]: dependency-advisory gate skipped — SKIP_TRIVY is set.' >&2
+	echo 'pre-push [2/5]: dependency-advisory gate skipped — SKIP_TRIVY is set.' >&2
 else
 	# Same contract as the SAST gate above: a missing prerequisite blocks, it never
 	# warns and continues. A gate that steps aside when it cannot run is not a gate.
@@ -317,7 +318,7 @@ else
 
 	TRIVY_VERSION="$(trivy --version 2> /dev/null | head -n 1 || true)"
 
-	echo "pre-push [2/7]: checking dependency advisories (${TRIVY_VERSION:-trivy, unknown version})…"
+	echo "pre-push [2/5]: checking dependency advisories (${TRIVY_VERSION:-trivy, unknown version})…"
 
 	# --db-repository is not a preference: from here mirror.gcr.io answers 404 for
 	# the database layer and trivy treats that as fatal rather than falling back to
@@ -353,10 +354,10 @@ MSG
 		exit 1
 	fi
 
-	echo 'pre-push [2/7]: no HIGH or CRITICAL advisory in the production tree.'
+	echo 'pre-push [2/5]: no HIGH or CRITICAL advisory in the production tree.'
 fi
 
-echo "pre-push [3/7]: checking lint and formatting (yarn lint:check)…"
+echo "pre-push [3/5]: checking lint and formatting (yarn lint:check)…"
 
 if ! yarn lint:check; then
 	cat >&2 <<'MSG'
@@ -378,13 +379,13 @@ MSG
 	exit 1
 fi
 
-# Documentation only (ADR-032): the one way out before the gates that type, test and build.
+# Documentation only (ADR-032): the one way out before the gates that type and build.
 if [ -n "$DOCS_ONLY" ]; then
-	echo 'pre-push: gates 4 to 7 (types, coverage, mutation, exports contract) skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
+	echo 'pre-push: gates 4 and 5 (types, exports contract) skipped: every pushed ref changes documentation only (root *.md, docs/**/*.md). Pushing.'
 	exit 0
 fi
 
-echo "pre-push [4/7]: type-checking (yarn typecheck)…"
+echo "pre-push [4/5]: type-checking (yarn typecheck)…"
 
 if ! yarn typecheck; then
 	cat >&2 <<'MSG'
@@ -404,68 +405,10 @@ MSG
 	exit 1
 fi
 
-echo "pre-push [5/7]: enforcing 100% test coverage (yarn test:cov)…"
+# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
+# mutation testing (100) and Qodana run in CI on a `v*` tag only.
 
-if ! yarn test:cov; then
-	cat >&2 <<'MSG'
-
-────────────────────────────────────────────────────────────────────────────
-PUSH BLOCKED — coverage is below 100%.
-
-Fix it (do NOT lower `thresholds` in vitest.config.mts):
-  1. Add the missing tests for the uncovered lines / branches / functions.
-  2. If the uncovered code is unreachable or dead, delete it.
-  3. A new file is only reachable once it has its own package.json `exports`
-     entry — `yarn test:contract` (gate 7, below) is what catches the omission.
-
-Re-run `yarn test:cov` until every metric reports 100%, then push again.
-────────────────────────────────────────────────────────────────────────────
-MSG
-	exit 1
-fi
-
-echo "pre-push [6/7]: enforcing 100% mutation score (yarn test:mutation)…"
-
-if ! yarn test:mutation; then
-	cat >&2 <<'MSG'
-
-────────────────────────────────────────────────────────────────────────────
-PUSH BLOCKED — mutation score is below 100%.
-
-Every surviving mutant is an edit to src/ that no test noticed. Fix it
-(do NOT lower `thresholds.break` in stryker.config.mjs):
-  1. Open reports/mutation/mutation.html and read each [Survived] mutant.
-  2. Strengthen the assertion that should have caught it. A test that only
-     checks `rejects.toThrow()` with no message, or `toHaveBeenCalled()` with
-     no argument matcher, passes for the original AND the mutant — assert the
-     specific error message / specific call arguments / exact output instead.
-  3. A survivor in a module-scope constant is usually a load-time mutant: the
-     module was imported once, before the test could observe it. Re-import it
-     with a dynamic `await import()` inside the test rather than reaching for
-     an ignore.
-  4. Only if the mutant is provably equivalent — the mutated code cannot
-     behave differently on any reachable input — annotate it in src with
-     `// Stryker disable next-line <Mutator>: <why>` and write the
-     reachability argument in a comment above it.
-
-Re-run `yarn test:mutation` until it reports 100%, then push again.
-────────────────────────────────────────────────────────────────────────────
-MSG
-	exit 1
-fi
-
-# `yarn typecheck` (gate 4) proves src/ compiles. `yarn test:cov` (gate 5) proves
-# every line of it ran under a test. Neither proves a compiled file is *reachable*
-# by a consumer: `test:contract` builds dist/ and then imports every module the
-# way a consumer does, through the package.json `exports` map alone, never by
-# relative path — a file with no matching entry compiles clean, is 100% covered,
-# and is still `ERR_PACKAGE_PATH_NOT_EXPORTED` for every backend service that
-# installs this package by name.
-#
-# No SKIP_* here, unlike gates 1 and 2: the check is a plain `yarn build && vitest
-# run`, needs neither Docker nor the network, and skipping it is exactly the gap
-# this gate exists to close.
-echo "pre-push [7/7]: checking the exports map is exhaustive (yarn test:contract)…"
+echo "pre-push [5/5]: checking the exports map is exhaustive (yarn test:contract)…"
 
 if ! yarn test:contract; then
 	cat >&2 <<'MSG'
@@ -488,4 +431,6 @@ MSG
 	exit 1
 fi
 
-echo 'pre-push [7/7]: exports map exhaustive.'
+echo 'pre-push [5/5]: exports map exhaustive.'
+
+echo 'pre-push: every light gate passed. Pushing.'

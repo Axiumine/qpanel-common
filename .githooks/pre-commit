@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# pre-commit — secret guard, then the lint, type and coverage quality gates.
+# pre-commit — secret guard, then lint and formatting. No types and no tests (owner, 2026-12-22).
 #
 # Installed as a per-repo copy (not a symlink: nothing else can move out from
-# under it). Six independent checks, cheapest first — check 0 reads the
-# working tree, checks 1-5 the staged index:
+# under it). Four independent checks, cheapest first — check 0 reads the
+# working tree, checks 1-3 the staged index:
 #   0. a working-tree env line the parsers here disagree on -> block
 #   1. staged PATH looks like a secret file             -> block
 #   2. staged ADDED LINES contain a high-entropy secret -> block
 #   3. eslint or prettier is not clean                  -> block  (see below)
-#   4. types — yarn typecheck                           -> block  (see below)
-#   5. tests fail or coverage < 100%                    -> block  (see below)
 #
 # Patterns are deliberately narrow enough that the committed `env.example` /
 # `env.shared.example` placeholder templates pass, and a line that is a
@@ -331,7 +329,7 @@ fi
 # missing prerequisite blocks: there is no warn-and-continue mode.
 # ---------------------------------------------------------------------------
 if [ ! -f package.json ]; then
-	echo 'pre-commit: secret guard passed. No package.json yet — the lint, type and coverage gates start once it exists.'
+	echo 'pre-commit: secret guard passed. No package.json yet — the lint gate starts once it exists.'
 	exit 0
 fi
 
@@ -396,7 +394,7 @@ if ! STAGED="$(git diff --cached --name-only --diff-filter=ACMRD)"; then
 fi
 
 if [ -z "$STAGED" ] || ! grep -Eq "$RELEVANT_PATHS" <<< "$STAGED"; then
-	echo 'pre-commit: no source/test/config changes staged — lint, type and coverage gates skipped.'
+	echo 'pre-commit: no source/test/config changes staged — lint gate skipped.'
 	exit 0
 fi
 
@@ -466,7 +464,7 @@ if ! node_satisfies; then
 fi
 
 if ! command -v yarn > /dev/null 2>&1; then
-	gate_block 'yarn not found in PATH — cannot run the lint, type-check or coverage gates.' \
+	gate_block 'yarn not found in PATH — cannot run the lint gate.' \
 		'npm install -g corepack@0.36.0 && corepack enable'
 fi
 
@@ -490,44 +488,8 @@ EOF
 	exit 1
 fi
 
-echo 'pre-commit: type-checking (yarn typecheck)…'
-
-if ! yarn typecheck; then
-	cat >&2 << 'EOF'
-
-pre-commit: BLOCKED — the project does not type-check.
-
-`tsconfig.json` compiles src/ alone and vitest strips types instead of checking
-them, so until this gate existed nothing ever read test/ as TypeScript: a test
-could hand a resolver the wrong shape and every gate here stayed green.
-`yarn typecheck` is `tsconfig.test.json` — the same compiler options over src/,
-test/ and the vitest configs, with no emit.
-
-Fix the errors above. Do NOT relax tsconfig.json, and do not narrow the include
-in tsconfig.test.json.
-
-Bypass once (pre-push still gates): git commit --no-verify
-EOF
-	exit 1
-fi
-
-echo 'pre-commit: running tests + the 100% coverage gate (yarn test:cov)…'
-
-if ! yarn test:cov; then
-	cat >&2 << 'EOF'
-
-pre-commit: BLOCKED — tests failed, or coverage is below 100%.
-
-vitest.config.mts gates every metric at 100 (`thresholds: { 100: true }`) over
-src/**/*.mts with `all: true`, so an untested new runtime file fails here even
-though nothing imports it. Add the missing test under test/ — never lower the
-threshold.
-
-Full report: coverage/index.html
-Bypass once (pre-push still gates): git commit --no-verify
-EOF
-	exit 1
-fi
-
-echo 'pre-commit: 100% coverage held.'
+# Soft hooks (owner, 2026-12-22): no test runs here. The tests with 100% coverage run in CI on every pull request and on main;
+# mutation testing (100) and Qodana run in CI on a `v*` tag only.
+# The type check runs in pre-push.
+echo 'pre-commit: secret guard and lint clean.'
 exit 0
