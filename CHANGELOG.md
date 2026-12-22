@@ -17,7 +17,8 @@ Released by pushing the tag `v0.18.1`. The first published 0.18: its content is 
 - A regular expression of `catalogues/service` no longer escapes a `]` that needs no backslash, which Qodana reports. It matches
   the same text.
 - `session/keygrip`: `watchKeygrip` compared the version alone. A record lost and seeded again under the version a service had was
-  never taken, so that service kept the old keys and said it was current. It now compares the stored record too.
+  never taken, so that service kept the old keys and said it was current. It now compares the stored record, and hands over the first one it reads, so `onChange` is also
+  called once under the version told at boot.
 - Repo plumbing, **ships no change to `dist/`** (owner, 2026-12-22): the git hooks run no tests, CI runs mutation on a `v*` tag
   only, Dependabot no longer waits 21 days on a major version, and the findings of a failed scan are printed only when the scan
   failed.

@@ -226,8 +226,8 @@ ring.stop()
 
 Services poll at different moments, so a signer hands `Keygrip` the order `keygripSigningOrder` answers: a new key verifies for
 `KEYGRIP_SIGN_DELAY_MS` (60 s) before anything is signed with it, while a key `undoKeygrip` brought back signs at once. `createKeygripRing` keeps one array in that order, changes it
-in place (which a live `Keygrip` sees) and applies the order again when the delay ends. A failed poll keeps the last good keys. A record lost and seeded again, which has the version it had and other keys, is handed
-over too. `stop()` waits at most two seconds for Redis. `listKeygripHolders(store, keys)` names the version each watching
+in place (which a live `Keygrip` sees) and applies the order again when the delay ends. A failed poll keeps the last good keys. The first read is handed over whatever `version` says, and so is a record lost and
+seeded again, which has the version it had and other keys. `stop()` waits at most two seconds for Redis. `listKeygripHolders(store, keys)` names the version each watching
 process holds; a process that stops speaking is dropped after three polls, and never sooner than a minute.
 
 ### Cluster safety

@@ -556,7 +556,7 @@ export interface KeygripWatchOptions {
   onChange: (change: { version: number; keys: KeygripKey[] }) => void | Promise<void>
   /** Gets every failure of a poll; the last good keys stay in force. */
   onError: (error: unknown) => void
-  /** The version the service read at boot. Absent, the first poll calls `onChange`. */
+  /** The version the service read at boot: what it is said to hold until the first read, which calls `onChange`. */
   version?: number
   /** What tells two processes of one service apart; a random UUID by default. */
   instance?: string
@@ -597,8 +597,9 @@ function liveHolder(text: string, now: Date): KeygripHolder | undefined {
 }
 
 /**
- * Polls the record, at once and then every `intervalMs` after the last poll ended: hands a changed record to `onChange` (a
- * new version, or other keys under the version it had, as after the record was lost and seeded again), and records
+ * Polls the record, at once and then every `intervalMs` after the last poll ended: hands it to `onChange` at the first read
+ * and each time it changes (a new version, or other keys under the version it had, as after the record was lost and seeded
+ * again), and records
  * `{ service, version }` in the holders hash, which expires when every watcher has stopped. An error keeps the keys
  * already handed over. The timer does not keep the process alive.
  */
@@ -616,11 +617,9 @@ export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
   const field = JSON.stringify([service, instance])
   const ttlSeconds = Math.max(HOLDER_MIN_SECONDS, Math.ceil((intervalMs * 3) / 1000))
   let version = options.version
-  // The `wrapped` of the record the keys came from: a record lost and seeded again has the same version and other keys. It is
-  // kept in memory only.
+  // The `wrapped` of the record the keys came from, kept in memory only. It tells a change the version does not: a record lost
+  // and seeded again has the version it had and other keys.
   let sealed: string | undefined
-  // A read failed before the first good one: the record may have been seeded again since the boot read.
-  let missed = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let pruned = false
@@ -634,19 +633,12 @@ export function watchKeygrip(options: KeygripWatchOptions): KeygripWatcher {
   }
 
   const reload = async (): Promise<void> => {
-    const { record, fields } = await readStored(client, keys, kek).catch((error: unknown) => {
-      missed = true
-      throw error
-    })
-    // Told a version at boot, the watch takes the first record it reads under it as the one the service booted with, unless
-    // a read failed before it.
-    const known = sealed === undefined ? !missed : sealed === fields['wrapped']
+    const { record, fields } = await readStored(client, keys, kek)
 
-    if (record.version !== version || !known) {
-      await onChange({ version: record.version, keys: record.keys })
-      version = record.version
-    }
+    if (fields['wrapped'] === sealed) return
 
+    await onChange({ version: record.version, keys: record.keys })
+    version = record.version
     sealed = fields['wrapped']
   }
 

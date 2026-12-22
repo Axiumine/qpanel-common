@@ -99,12 +99,12 @@ describe('watchKeygrip', () => {
     expect(errors).toEqual([])
   })
 
-  it('hands over nothing while the version is the one it was told', async () => {
+  it('hands over the set once at its first poll, under the version it was told too', async () => {
     watch({ version: 1 })
     await pass()
     await pass(INTERVAL)
 
-    expect(changes).toEqual([])
+    expect(changes.map(({ version }) => version)).toEqual([1])
     expect(holder()?.['version']).toBe(1)
   })
 
@@ -116,40 +116,49 @@ describe('watchKeygrip', () => {
     expect(changes.map(({ version }) => version)).toEqual([2])
   })
 
-  it.each([
-    ['was told the version', { version: 1 }, 0],
-    ['read the set itself', {}, 1]
-  ])('hands over the keys of a record seeded again under the same version when it %s', async (_label, options, first) => {
-    watch(options)
-    await pass()
+  it('hands over at its first poll a record seeded again since the boot read', async () => {
     const before = (await readKeygrip(fake, keys, KEK)).keys[0]?.material
+
+    await fake.del(keys.keygrip())
+    await seedKeygrip(fake, keys, KEK, NOW)
+    watch({ version: 1 })
+    await pass()
+
+    expect(changes[0]?.keys[0]?.material).not.toBe(before)
+    expect(changes[0]?.keys).toEqual((await readKeygrip(fake, keys, KEK)).keys)
+  })
+
+  it('hands over the keys of a record seeded again under the same version while it runs', async () => {
+    watch({ version: 1 })
+    await pass()
+    const before = changes[0]?.keys[0]?.material
 
     await fake.del(keys.keygrip())
     await seedKeygrip(fake, keys, KEK, NOW)
     await pass(INTERVAL)
     await pass(INTERVAL)
 
-    expect(changes.map(({ version }) => version)).toEqual(Array<number>(first + 1).fill(1))
-    expect(changes.at(-1)?.keys[0]?.material).not.toBe(before)
-    expect(changes.at(-1)?.keys).toEqual((await readKeygrip(fake, keys, KEK)).keys)
+    expect(changes.map(({ version }) => version)).toEqual([1, 1])
+    expect(changes[1]?.keys[0]?.material).not.toBe(before)
+    expect(changes[1]?.keys).toEqual((await readKeygrip(fake, keys, KEK)).keys)
     expect(holder()?.['version']).toBe(1)
     expect(errors).toEqual([])
   })
 
-  it('hands over what it reads under the told version after a first read that failed, once', async () => {
+  it('says it holds the told version while it cannot read, and hands over what it reads then', async () => {
     await fake.del(keys.keygrip())
     watch({ version: 1 })
     await pass()
 
     expect(changes).toEqual([])
     expect(errors).toHaveLength(1)
+    expect(holder()?.['version']).toBe(1)
 
     await seedKeygrip(fake, keys, KEK, NOW)
     await pass(INTERVAL)
     await pass(INTERVAL)
 
     expect(changes.map(({ version }) => version)).toEqual([1])
-    expect(changes[0]?.keys).toEqual((await readKeygrip(fake, keys, KEK)).keys)
     expect(errors).toHaveLength(1)
   })
 
@@ -160,7 +169,7 @@ describe('watchKeygrip', () => {
     await pass(INTERVAL)
     await pass(INTERVAL)
 
-    expect(changes.map(({ version }) => version)).toEqual([2])
+    expect(changes.map(({ version }) => version)).toEqual([1, 2])
   })
 
   it('hands over a rotation at the next poll, once', async () => {
@@ -170,11 +179,11 @@ describe('watchKeygrip', () => {
     const rotated = await rotateKeygrip(fake, keys, KEK, NOW)
 
     await pass(INTERVAL - 1)
-    expect(changes).toEqual([])
+    expect(changes).toHaveLength(1)
     await pass(1)
     await pass(INTERVAL)
 
-    expect(changes).toEqual([{ version: 2, keys: rotated.keys }])
+    expect(changes.slice(1)).toEqual([{ version: 2, keys: rotated.keys }])
     expect(holder()?.['version']).toBe(2)
     expect(holder()?.['seenAt']).toBe(new Date(NOW.getTime() + 2 * INTERVAL).toISOString())
   })
