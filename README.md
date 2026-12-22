@@ -585,13 +585,15 @@ parent workspace (a fresh `yarn install` also does it).
 | `yarn test:cov` | unit and Redis integration tests, 100% on statements, branches, functions and lines, then `scripts/coverage-audit.mjs` |
 | `yarn test:contract` | builds `dist/` and checks the `exports` map and the public API of the built files |
 | `yarn semgrep:ci` | SAST with the vendored rules in `semgrep/` (native `semgrep`) |
-| `yarn test:mutation` | Stryker, mutation score 100. **Never by hand**: `pre-push` and CI run it |
+| `yarn test:mutation` | Stryker, mutation score 100. **Never by hand**: CI runs it on a `v*` tag |
 
-The gates are the same in `.githooks/` and in `.github/workflows/gates.yml`. Never lower a threshold or remove a gate.
+The hooks run no tests (owner, 2026-12-22): `pre-commit` checks secrets and lint, `pre-push` SAST, advisories, lint, types and
+the exports contract. CI adds coverage 100 on a pull request and on `main`, and mutation 100 and Qodana on a `v*` tag. Run
+`yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
 Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
-trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate of its step.
 
 **The session integration tests need a Redis cluster** (`test/integration/`), reached as the ACL user `qpanel_dev` through
 `REDIS_DB1..3_HOST` / `_PORT`, `REDIS_USERNAME` and `REDIS_PASSWORD` (see `env.example`; the workspace's shared env file carries them). A
