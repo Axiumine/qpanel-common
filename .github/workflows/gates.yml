@@ -482,3 +482,15 @@ jobs:
       - name: Name the findings
         if: ${{ failure() }}
         run: python3 -I .github/tools/print-qodana-findings.py "$RUNNER_TEMP/qodana-results"
+
+      # ⚠️ Keep last. The linter leaves `.idea` files the runner's own user may not delete, and the next checkout into this folder
+      # then fails. Root of the rootless Docker may: the scan's image, this job's checkout alone, no network. It never fails
+      # the job: a release must not stop on a cleanup.
+      - name: Remove what the scan left in the checkout
+        if: ${{ always() }}
+        run: |
+          image="$(sed -n 's/^image: //p' qodana.yaml 2> /dev/null)" || true
+          if [ -n "$image" ] && [ -e .idea ]; then
+            docker run --rm --network none --user 0:0 --entrypoint rm -v "$GITHUB_WORKSPACE:/work" "$image" -rf /work/.idea ||
+              echo '::warning::.idea could not be removed: the next checkout on this runner may fail'
+          fi
