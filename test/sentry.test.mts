@@ -253,7 +253,7 @@ describe('scrubSentryEvent: free text', () => {
   it.each([
     [
       'postgres',
-      'connect postgres://app:fake-pw@db.test:5432/qpanel failed',
+      `connect postgres://app:${FAKE}@db.test:5432/qpanel failed`,
       'connect postgres://[Filtered]@db.test:5432/qpanel failed'
     ],
     ['postgresql, / and @ in the password', 'postgresql://app:pa/s@s@db.test/x', 'postgresql://[Filtered]@db.test/x'],

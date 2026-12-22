@@ -307,7 +307,7 @@ describe('MongoDB outputs: the driver snippets', () => {
 
     expect(outputById(outputs, 'mongodb.node').text).not.toContain('client.db')
     expect(outputById(outputs, 'mongodb.mongoose').text).toBe(
-      'import mongoose from \'mongoose\'\n\nawait mongoose.connect("mongodb://app:xS3cret-Pw@db1.example.test/?authSource=admin")'
+      `import mongoose from 'mongoose'\n\nawait mongoose.connect("mongodb://app:${PASSWORD}@db1.example.test/?authSource=admin")`
     )
     expect(outputById(outputs, 'mongodb.env').text).not.toContain('MONGODB_DATABASE')
   })
