@@ -505,8 +505,8 @@ its methods in order; any one way is enough.
 `/etc/ssh/ssh_config`, which no command or user config can set: the label and the block say so. `knownHostsLines` answers one
 line per host key with every address, `[host]:port` when the port is not 22.
 
-A jump user name with `\` or `$` (`DOMAIN\name`, `svc$`) cannot go on a command line: `ssh` runs a `-J` jump through a shell,
-which reads both, and OpenSSH 10.6 refuses both there. Such a route gets no `-J`: `ssh.command.<way>` and `ssh.address.<n>` are
+A user name with `\` or `$` (`DOMAIN\name`, `svc$`), of the target or of a jump, cannot go on a command line: OpenSSH 10.6
+refuses both there, and `ssh` runs a `-J` jump through a shell, which reads both. Such a route gets no `-J` and no `user@host`: `ssh.command.<way>` and `ssh.address.<n>` are
 `ssh <options> <alias>`, their labels say that they need the `~/.ssh/config` block, and the block's `User` lines carry the names,
 which no shell reads. The knock of the first host is the block's `Match exec` line.
 

@@ -76,12 +76,12 @@ const ENABLING_OPTIONS: Partial<Record<SshAuthMethod, string>> = {
 // `ssh` reads `EnableSSHKeysign` from the global file and nowhere else, so no command and no block of this file can set it.
 const KEYSIGN_NOTE = 'needs "EnableSSHKeysign yes" in /etc/ssh/ssh_config'
 
-// ⚠️ `ssh` runs a `-J` jump through a shell, which reads `\` and `$` in the jump's user name, and OpenSSH 10.6 refuses both on a
-// command line, so no escaping is right for every version. A `User` line of the config file is neither read by a shell nor
-// refused: a route with such a name is reached by its config alias, and no command names the jump.
+// ⚠️ OpenSSH 10.6 refuses `\` and `$` in any user name of a command line, and `ssh` runs a `-J` jump through a shell, which
+// reads both, so no escaping is right for every version. A `User` line of the config file is neither read by a shell nor
+// refused: a route with such a name, the target's or a jump's, is reached by its config alias, and no command names a user.
 const SHELL_READ = /[\\$]/
 
-const CONFIG_NOTE = 'needs the ~/.ssh/config block: OpenSSH takes no \\ or $ in a jump user name on a command line'
+const CONFIG_NOTE = 'needs the ~/.ssh/config block: OpenSSH takes no \\ or $ in a user name on a command line'
 
 // No control character: it would end a line of the config or of the shell.
 const CONTROL = /[\u0000-\u001f\u007f]/
@@ -371,7 +371,7 @@ export function buildSshOutputs(input: SshInput): ConnectionOutput[] {
   const route = [...jumps, target]
   const [preferred] = input.logins as [readonly SshAuthMethod[]]
   const names = routeAliases(target, route, addresses)
-  const byAlias = jumps.some(({ username }) => SHELL_READ.test(username))
+  const byAlias = route.some(({ username }) => SHELL_READ.test(username))
   const note = byAlias ? `; ${CONFIG_NOTE}` : ''
   // `name` is the config block of the address `at` is reached at.
   const line = (at: SshHostDescription, name: number, steps: readonly SshAuthMethod[]): string =>
