@@ -8,12 +8,17 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-22
+
+Released by pushing the tag `v0.18.2`.
+
 ### Fixed
 
 - `connection/ssh`: a target user name with `\` or `$` goes by the config alias too, as a jump's does: OpenSSH 10.6 refuses both
   characters in any user name of a command line.
 - `connection/ssh`: a `User` line of `ssh.config` writes `DOMAIN\name` as it is. It doubled the backslash, which OpenSSH before
   8.7 (the one Windows 10 ships) reads as two.
+- Repo plumbing, **ships no change to `dist/`**: the header of the `pre-push` hook says that coverage and mutation run in CI.
 
 ## [0.18.1] - 2026-12-22
 
