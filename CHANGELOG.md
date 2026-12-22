@@ -8,6 +8,25 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-22
+
+Released by pushing the tag `v0.19.0`. Needs `qpanel-db-setup` 0.13.0 for the table `email_change`.
+
+### Changed
+
+- **Breaking:** a pending change of the admin's email is a row in PostgreSQL, not a Redis record, which whoever could write to
+  Redis could invent. `issueEmailChangeToken`, `readEmailChangeToken`, `deleteEmailChangeToken`, `EMAIL_CHANGE_TTL_SECONDS` and
+  `PendingEmailChange` move from `session/oneShotTokens` to the new `db/emailChange`, and take a Kysely database in place of the
+  Redis client and the keyspace; `readEmailChangeToken` takes a transaction and locks the row. `Keyspace.emailChange` is gone.
+  A link that is pending at the upgrade stops working.
+- **One pending change at most:** a new request replaces the older one, whose link stops working. It used to stay valid.
+- `db/schema`: the table `emailChange`.
+
+### Fixed
+
+- `connection/ssh`: a key path with `%` is written `-o 'IdentityFile="…%%…"'` on a command line. As `-i '…%%…'` `ssh` did not
+  find the file and dropped the key.
+
 ## [0.18.2] - 2026-12-22
 
 Released by pushing the tag `v0.18.2`.
