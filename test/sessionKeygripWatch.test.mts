@@ -8,6 +8,8 @@ import {
   type KeygripWatcher,
   type KeygripWatchOptions,
   listKeygripHolders,
+  readKeygrip,
+  rewrapKeygrip,
   rotateKeygrip,
   seedKeygrip,
   watchKeygrip
@@ -104,6 +106,44 @@ describe('watchKeygrip', () => {
 
     expect(changes).toEqual([])
     expect(holder()?.['version']).toBe(1)
+  })
+
+  it('hands over at its first poll a set newer than the one it was told', async () => {
+    await rotateKeygrip(fake, keys, KEK, NOW)
+    watch({ version: 1 })
+    await pass()
+
+    expect(changes.map(({ version }) => version)).toEqual([2])
+  })
+
+  it.each([
+    ['was told the version', { version: 1 }, 0],
+    ['read the set itself', {}, 1]
+  ])('hands over the keys of a record seeded again under the same version when it %s', async (_label, options, first) => {
+    watch(options)
+    await pass()
+    const before = (await readKeygrip(fake, keys, KEK)).keys[0]?.material
+
+    await fake.del(keys.keygrip())
+    await seedKeygrip(fake, keys, KEK, NOW)
+    await pass(INTERVAL)
+    await pass(INTERVAL)
+
+    expect(changes.map(({ version }) => version)).toEqual(Array<number>(first + 1).fill(1))
+    expect(changes.at(-1)?.keys[0]?.material).not.toBe(before)
+    expect(changes.at(-1)?.keys).toEqual((await readKeygrip(fake, keys, KEK)).keys)
+    expect(holder()?.['version']).toBe(1)
+    expect(errors).toEqual([])
+  })
+
+  it('takes a record wrapped again as one change', async () => {
+    watch({ version: 1 })
+    await pass()
+    await rewrapKeygrip(fake, keys, KEK, KEK)
+    await pass(INTERVAL)
+    await pass(INTERVAL)
+
+    expect(changes.map(({ version }) => version)).toEqual([2])
   })
 
   it('hands over a rotation at the next poll, once', async () => {

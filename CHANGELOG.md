@@ -16,6 +16,8 @@ Released by pushing the tag `v0.18.1`. The first published 0.18: its content is 
 
 - A regular expression of `catalogues/service` no longer escapes a `]` that needs no backslash, which Qodana reports. It matches
   the same text.
+- `session/keygrip`: `watchKeygrip` compared the version alone. A record lost and seeded again under the version a service had was
+  never taken, so that service kept the old keys and said it was current. It now compares the stored record too.
 
 ## [0.18.0] - 2026-12-22
 
