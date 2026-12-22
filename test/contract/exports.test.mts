@@ -80,6 +80,7 @@ const PUBLIC_API: Record<string, string[]> = {
   './connection/ssh': ['buildSshOutputs', 'knownHostsLines'],
   './connection/types': ['ConnectionInputError', 'MASK'],
   './db/createDatabase': ['DatabaseConfigError', 'createDatabase', 'createDatabaseFromDialect', 'createPool'],
+  './db/emailChange': ['EMAIL_CHANGE_TTL_SECONDS', 'deleteEmailChangeToken', 'issueEmailChangeToken', 'readEmailChangeToken'],
   './db/schema': [
     'ADMIN_ID',
     'DATABASE_SCHEMA',
@@ -184,16 +185,12 @@ const PUBLIC_API: Record<string, string[]> = {
     'sessionCapRemainingSeconds'
   ],
   './session/oneShotTokens': [
-    'EMAIL_CHANGE_TTL_SECONDS',
     'ONE_SHOT_TOKEN_BYTES',
     'SETUP_TOKEN_TTL_SECONDS',
     'checkSetupToken',
-    'deleteEmailChangeToken',
     'deleteSetupToken',
     'generateOneShotToken',
-    'issueEmailChangeToken',
-    'issueSetupToken',
-    'readEmailChangeToken'
+    'issueSetupToken'
   ],
   './session/rateLimit': [
     'RATE_LIMITS',

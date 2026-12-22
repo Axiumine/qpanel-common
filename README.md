@@ -33,6 +33,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
 | `@axiumine/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
 | `@axiumine/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
+| `@axiumine/qpanel-common/db/emailChange` | the pending change of the admin's email (ADR-009): [Email change](#email-change) |
 | `@axiumine/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |
 | `@axiumine/qpanel-common/encryption/secretCipher` | encrypt, decrypt and re-wrap one stored secret |
 | `@axiumine/qpanel-common/observability/sentry` | `buildSentryOptions` (the options of `Sentry.init`), `withholdText` (no error text leaves the process), `withoutSessionIntegrations` and `scrubSentryEvent`: error reporting with the secrets taken out |
@@ -43,7 +44,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/session/sessionData` | `readAccessSession` (what the resource and logout services read), the index helpers, the `SessionStore` type |
 | `@axiumine/qpanel-common/session/revoke` | `logoutSession`, `logoutAccessSession`, `revokeAllSessions`, `revokeOtherSessions`, `revokeSessionFamily` |
 | `@axiumine/qpanel-common/session/rateLimit` | `RATE_LIMITS`, `assertUnderRateLimit` (counts, then refuses), `assertBelowRateLimit` and `recordRateLimitHit` (the pair that counts only what failed), `clearRateLimit`, `pairIdentity` and `networkIdentity` |
-| `@axiumine/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and the email-change token (ADR-009) |
+| `@axiumine/qpanel-common/session/oneShotTokens` | the first-run setup token (ADR-008) and `generateOneShotToken` |
 | `@axiumine/qpanel-common/session/keygrip` | the Keygrip cookie-signing keys, wrapped under `KEYGRIP_KEK`: read, seed, rotate, retire, undo, rewrap, watch and list who holds which; `keygripSigningOrder` and `createKeygripRing`; `KEYGRIP_ALGORITHM` |
 | `@axiumine/qpanel-common/session/lifetime`, `.../digest`, `.../errors` | the lifetimes, SHA-256 helpers and the error classes |
 
@@ -78,6 +79,34 @@ await db.destroy() // ends the pool
 - Services connect as `qpanel_<env>_app` (`DATABASE_URL`), never as the migrator.
 - A unit test that must not reach a database builds `createDatabaseFromDialect(dialect)` over Kysely's `DummyDriver` and
   asserts `query.compile().sql`.
+
+## Email change
+
+A pending change of the admin's email is a row of the `email_change` table (`qpanel-db-setup` 0.13.0), not a Redis record:
+whoever can write to Redis has no part in it. The service that asks for the change writes it, the one that confirms it reads and
+deletes it.
+
+```ts
+import { deleteEmailChangeToken, issueEmailChangeToken, readEmailChangeToken } from '@axiumine/qpanel-common/db/emailChange'
+
+const token = await issueEmailChangeToken(db, { newEmail, oldEmail, passwordChangedAt, adminUpdatedAt }) // for the mailed link
+
+const changed = await db.transaction().execute(async (trx) => {
+  const pending = await readEmailChangeToken(trx, token) // null: unknown, used, replaced or expired
+  // lock the admin row, compare it with `pending`, write the new address
+})
+
+await deleteEmailChangeToken(db, token) // once nothing is left to redo
+```
+
+- **The row holds the SHA-256 of the token**, never the token, for 24 hours of the database's clock.
+- **There is one pending change at most**: a new request replaces the older one, whose link stops working.
+- **It is bound to the admin it was asked against.** `oldEmail`, `passwordChangedAt` and `adminUpdatedAt` are the row's `email`,
+  `password_changed_at` and `updated_at` of the moment of the request. ⚠️ **The confirming service refuses the change unless the
+  row, read under its lock, still holds the three** (compare the times by `getTime()`): that is what ends a pending link when the
+  password or the address changes meanwhile, and `adminUpdatedAt` is what keeps a link for A to X dead after the address went
+  A, B, A.
+- **Reading does not consume the token.** `readEmailChangeToken` locks the row until the transaction ends.
 
 ## Sessions
 
@@ -180,16 +209,9 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   `clearRateLimit` its own counter. `networkIdentity(address)` is what a client is counted by: an IPv4 address, or the /64 prefix of an
   IPv6 one (a host is given a whole /64, so one counter per full address would be no limit), and the IPv4 address inside an IPv4-mapped one.
   `pairIdentity(a, b)` joins two values into one identity. The policy is parent ADR-049.
-- **One-shot tokens.** The first-run setup token (`issueSetupToken` mints it, the service prints it once; Redis holds its SHA-256
-  for a week) and the email-change token (`email-change:<sha256>` holds the pending change for 24 h). Neither check consumes the
-  token: the caller deletes it after its database write commits.
-- **A pending email change is bound to the admin it was asked against.** `issueEmailChangeToken(redis, keys, { newEmail, oldEmail,
-  passwordChangedAt, adminUpdatedAt })` takes the row's `email`, `password_changed_at` and `updated_at` of the moment of the request, and
-  `readEmailChangeToken(redis, keys, token)` hands the four back (the times as `Date`s), or `null`: unknown, used,
-  expired, or a stored value of another shape, the bare address of 0.4.0 included. ⚠️ **The confirming service refuses the change
-  unless the row, read under its lock, still holds `oldEmail`, `passwordChangedAt` and `adminUpdatedAt`** (compare the times by
-  `getTime()`): that is what ends a pending link when the password or the address changes meanwhile, and `adminUpdatedAt` is what
-  keeps a link for A to X dead after the address went A, B, A.
+- **The setup token.** `issueSetupToken` mints it, the service prints it once, and Redis holds its SHA-256 for a week.
+  `checkSetupToken` does not consume it: the caller deletes it after its database write commits. A pending email change is not in
+  Redis: [Email change](#email-change).
 - **Keygrip keys** (`session/keygrip`): the array of cookie-signing keys lives wrapped (AES-256-GCM, the version as AAD) under the
   `KEYGRIP_KEK` of each service. `KEYGRIP_ALGORITHM` (`'sha512'`) is the algorithm every service signs and verifies the cookie with
   (`new Keygrip(keys, KEYGRIP_ALGORITHM)`): a name, so this package does not depend on `keygrip`. `readKek(value)`, `readKeygrip`,
@@ -250,7 +272,6 @@ move together with another is written `<REDIS_KEY>{<group>}:<rest>` and goes in 
 | `<P>idx:<adminId>` | hash | field `<d('refresh:<uuid>')>` = `originalLogin`, one per live refresh session; **each field has its own TTL** (the cap left) | 30 days, reissued |
 | `<P>rl:<bucket>:<d(identity)>` | string | a rate-limit counter | the bucket's window |
 | `<P>setup-token` | string | the SHA-256 of the first-run setup token | 7 days |
-| `<P>email-change:<d(token)>` | string | JSON: `newEmail`, `oldEmail`, `passwordChangedAt`, `adminUpdatedAt` (ISO 8601) | 24 h |
 | `<P>keygrip` | hash | `version`, `wrapped` (base64 of `iv ‖ tag ‖ ciphertext`), `fp` (12 hex of the SHA-256 of the key ids), `issued` (the highest key number) | **none** |
 | `<P>keygrip-claim:<version>` | string | held by the command that writes that version | 60 s |
 | `<P>keygrip-holders` | hash | field `["<service>","<instance>"]` = JSON: the version it holds, when it said so and until when that stands | 60 s or three polls |
@@ -493,6 +514,9 @@ const lines = knownHostsLines({ hosts: [{ host: 'web1.example.net', port: 2200 }
 `knockDelayMs`, and optionally `identityLocations` (the shared keys the user holds, tried after the user's own). `addresses`
 (optional) are the target's other addresses, each `label`, `host`, `port`. `logins` are the target user's ways to log in, each
 its methods in order; any one way is enough.
+
+A `%` in a key path is written `%%`, which `ssh` expands back. Such a path goes on a command line as `-o 'IdentityFile="…"'` and
+not as `-i`: `ssh` looks for a `-i` file before it expands its name, so it would drop the key.
 
 | Id | What |
 |---|---|

@@ -88,6 +88,26 @@ export interface AdminTable {
   updatedAt: Timestamp
 }
 
+/**
+ * The pending change of the admin's email: one row at most, by its key. `db/emailChange` writes, reads and deletes it, and is
+ * what a service uses.
+ */
+export interface EmailChangeTable {
+  /** The admin's id, so 1: the primary key, and the reason there is one pending change. */
+  idAdmin: Generated<number>
+  /** SHA-256 of the mailed token, lower-case hex. */
+  tokenDigest: string
+  oldEmail: string
+  newEmail: string
+  /** `admin.password_changed_at` when the change was requested. */
+  passwordChangedAt: Date
+  /** `admin.updated_at` when the change was requested. */
+  adminUpdatedAt: Date
+  expiresAt: Date
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 export interface SecretTable {
   id: Id
   purpose: SecretPurpose
@@ -483,6 +503,7 @@ export interface SubdomainAppDatabaseTable {
 /** Every table the application role can reach, by its camelCase name. */
 export interface Database {
   admin: AdminTable
+  emailChange: EmailChangeTable
   secret: SecretTable
   auditEvent: AuditEventTable
   registrar: RegistrarTable

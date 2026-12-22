@@ -157,9 +157,8 @@ describe('createKeyspace', () => {
     expect(keys.rateLimit('login:ip', '10.0.0.1')).not.toContain('10.0.0.1')
   })
 
-  it('names the setup token, the email-change token and the Keygrip record', () => {
+  it('names the setup token and the Keygrip record', () => {
     expect(keys.setupToken()).toBe('qpanel_dev:setup-token')
-    expect(keys.emailChange('tok')).toBe(`qpanel_dev:email-change:${sha('tok')}`)
     expect(keys.keygrip()).toBe('qpanel_dev:keygrip')
   })
 

@@ -84,6 +84,10 @@
       "types": "./dist/db/createDatabase.d.mts",
       "import": "./dist/db/createDatabase.mjs"
     },
+    "./db/emailChange": {
+      "types": "./dist/db/emailChange.d.mts",
+      "import": "./dist/db/emailChange.mjs"
+    },
     "./db/schema": {
       "types": "./dist/db/schema.d.mts",
       "import": "./dist/db/schema.mjs"
