@@ -17,14 +17,7 @@ import {
 } from '../../src/session/keygrip.mts'
 import { createKeyspace, type SigningKeyspace } from '../../src/session/keyspace.mts'
 import { createSession, resolveRefreshSession, rotateSession } from '../../src/session/lifecycle.mts'
-import {
-  checkSetupToken,
-  deleteEmailChangeToken,
-  deleteSetupToken,
-  issueEmailChangeToken,
-  issueSetupToken,
-  readEmailChangeToken
-} from '../../src/session/oneShotTokens.mts'
+import { checkSetupToken, deleteSetupToken, issueSetupToken } from '../../src/session/oneShotTokens.mts'
 import { assertUnderRateLimit, RATE_LIMITS } from '../../src/session/rateLimit.mts'
 import { logoutAccessSession, logoutSession, revokeAllSessions, revokeOtherSessions } from '../../src/session/revoke.mts'
 import { readAccessSession } from '../../src/session/sessionData.mts'
@@ -351,26 +344,6 @@ describe('one-shot tokens on a cluster', () => {
     await deleteSetupToken(cluster, keys)
 
     expect(await checkSetupToken(cluster, keys, token)).toBe(false)
-  })
-
-  it('stores an email change under the digest of its token for a day, and deletes it', async () => {
-    const keys = freshKeys()
-    const { cluster } = run
-    const change = {
-      newEmail: 'new@example.com',
-      oldEmail: 'old@example.com',
-      passwordChangedAt: new Date(),
-      adminUpdatedAt: new Date()
-    }
-    const token = await issueEmailChangeToken(cluster, keys, change)
-
-    expect(await readEmailChangeToken(cluster, keys, token)).toEqual(change)
-    expect(await cluster.ttl(keys.emailChange(token))).toBeGreaterThan(80_000)
-    expect(await cluster.ttl(keys.emailChange(token))).toBeLessThanOrEqual(86_400)
-
-    await deleteEmailChangeToken(cluster, keys, token)
-
-    expect(await readEmailChangeToken(cluster, keys, token)).toBeNull()
   })
 })
 

@@ -62,7 +62,6 @@ describe('the keyspace, fuzzed', () => {
           ['', keys.session(value)],
           ['used:', keys.tombstone(value)],
           ['claim:', keys.refreshClaim(value)],
-          ['email-change:', keys.emailChange(value)],
           ['rl:login:', keys.rateLimit('login', identity)]
         ]
 

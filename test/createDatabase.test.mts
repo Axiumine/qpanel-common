@@ -89,7 +89,8 @@ const TABLES: Record<keyof Database, string> = {
   sshIdentity: 'ssh_identity',
   sshUserIdentity: 'ssh_user_identity',
   serviceCredential: 'service_credential',
-  domainReminder: 'domain_reminder'
+  domainReminder: 'domain_reminder',
+  emailChange: 'email_change'
 }
 
 const URL_WITH_PASSWORD = 'postgres://qpanel_dev_app:xp%40ss-w0rd-Zq9@postgres.example.test:5432/qpanel_dev'

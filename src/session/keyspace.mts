@@ -65,8 +65,6 @@ export interface Keyspace {
   rateLimit(bucket: string, identity: string): string
   /** `<prefix>setup-token`: the SHA-256 of the first-run setup token (ADR-008). */
   setupToken(): string
-  /** `<prefix>email-change:<sha256 of the token>`: a pending email change, `PendingEmailChange` as JSON (ADR-009). */
-  emailChange(token: string): string
   /** `<prefix>keygrip`: the wrapped Keygrip key set. The only key that has no TTL. */
   keygrip(): string
   /** `<prefix>keygrip-claim:<version>`: held by the one command that writes that version of the key set. */
@@ -107,7 +105,6 @@ export function createKeyspace(prefix: string, sessions?: SessionVerifier): KeyN
     sessionFromIndexField: (field) => `${prefix}${field}`,
     rateLimit: (bucket, identity) => `${prefix}rl:${bucket}:${sha256Hex(identity)}`,
     setupToken: () => `${prefix}setup-token`,
-    emailChange: (token) => `${prefix}email-change:${sha256Hex(token)}`,
     keygrip: () => `${prefix}keygrip`,
     keygripClaim: (version) => `${prefix}keygrip-claim:${version}`,
     keygripHolders: () => `${prefix}keygrip-holders`,

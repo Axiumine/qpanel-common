@@ -97,6 +97,7 @@ describe('the Database type', () => {
       | 'sshUserIdentity'
       | 'serviceCredential'
       | 'domainReminder'
+      | 'emailChange'
     >()
   })
 
