@@ -67,8 +67,12 @@ export async function issueEmailChangeToken(
 /**
  * The pending email change a token names, or `null` when the token is unknown, used, replaced or expired. ⚠️ **It does not
  * consume the token**, and it locks the row until the transaction ends: call it in the transaction that updates the `admin` row,
- * compare `oldEmail`, `passwordChangedAt` and `adminUpdatedAt` with that row, locked, and call `deleteEmailChangeToken` once
- * nothing is left to redo (ADR-009, ADR-031).
+ * and call `deleteEmailChangeToken` once nothing is left to redo (ADR-009, ADR-031). The change applies to the `admin` row, locked,
+ * only while `password_changed_at` is `passwordChangedAt` and either `email` and `updated_at` are `oldEmail` and `adminUpdatedAt`,
+ * or `email` is already `newEmail`: the second opening of a link whose change committed and whose sessions did not all end.
+ *
+ * ⚠️ **Lock order: the pending change first, then the `admin` row.** A transaction that holds a lock on `admin` (a row or the
+ * table) must not then read for update, write or delete `email_change`, or the two can deadlock.
  */
 export async function readEmailChangeToken(trx: Transaction<Database>, token: string): Promise<PendingEmailChange | null> {
   const row = await trx

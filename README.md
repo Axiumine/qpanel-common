@@ -103,10 +103,13 @@ await deleteEmailChangeToken(db, token) // once nothing is left to redo
 - **There is one pending change at most**: a new request replaces the older one, whose link stops working.
 - **It is bound to the admin it was asked against.** `oldEmail`, `passwordChangedAt` and `adminUpdatedAt` are the row's `email`,
   `password_changed_at` and `updated_at` of the moment of the request. ⚠️ **The confirming service refuses the change unless the
-  row, read under its lock, still holds the three** (compare the times by `getTime()`): that is what ends a pending link when the
-  password or the address changes meanwhile, and `adminUpdatedAt` is what keeps a link for A to X dead after the address went
-  A, B, A.
-- **Reading does not consume the token.** `readEmailChangeToken` locks the row until the transaction ends.
+  row, read under its lock, holds `passwordChangedAt`, and either `oldEmail` and `adminUpdatedAt`, or already `newEmail`** (compare
+  the times by `getTime()`): that is what ends a pending link when the password or the address changes meanwhile, and
+  `adminUpdatedAt` is what keeps a link for A to X dead after the address went A, B, A. The `newEmail` case is the second opening of
+  a link whose change committed and whose sessions did not all end.
+- **Reading does not consume the token.** `readEmailChangeToken` locks the row until the transaction ends. ⚠️ **Lock the pending
+  change first, then the `admin` row**: a transaction that holds a lock on `admin` must not then lock, write or delete
+  `email_change`.
 
 ## Sessions
 
