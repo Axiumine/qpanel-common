@@ -497,7 +497,7 @@ its methods in order; any one way is enough.
 | Id | What |
 |---|---|
 | `ssh.knock.<hop>`, `ssh.knockClose.<hop>` | the `knock` command of a host that has one; a later hop is knocked from the one before |
-| `ssh.command.<way>` | `ssh` for one way to log in, through `-J`, with the first host's knock before it; by the config alias when a jump's user name needs it (below) |
+| `ssh.command.<way>` | `ssh` for one way to log in, through `-J`, with the first host's knock before it; by the config alias when a user name of the route needs it (below) |
 | `ssh.address.<n>` | `ssh` to one of the target's other addresses, with the first way to log in |
 | `ssh.config` | the `~/.ssh/config` block of the route, and one more block per other address; a knock of the host reached directly runs from a `Match exec` line |
 

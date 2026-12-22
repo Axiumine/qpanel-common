@@ -277,6 +277,13 @@ function configText(text: string): string {
   return text.replaceAll('\\', '\\\\')
 }
 
+// A `User` line keeps a `\` as it is, so that OpenSSH before 8.7, which reads no escape there, gets the name too. Only a `\`
+// before another is doubled: 8.7 and later read such a pair as one. A user name holds no quote and no space, which they would
+// read after a `\` too.
+function userText(username: string): string {
+  return username.replace(/\\(?=\\)/g, '\\\\')
+}
+
 function configBlock(
   hop: SshHostDescription,
   name: string,
@@ -296,7 +303,7 @@ function configBlock(
     ...(steps?.includes('hostbased') === true ? [`# Host-based login ${KEYSIGN_NOTE}`] : []),
     `Host ${name}`,
     `  HostName ${bareHost(hop.host)}`,
-    `  User ${configText(hop.username)}`,
+    `  User ${userText(hop.username)}`,
     `  Port ${hop.port}`,
     ...identities,
     ...(identities.length === 0 ? [] : ['  IdentitiesOnly yes']),

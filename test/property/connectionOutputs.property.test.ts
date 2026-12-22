@@ -450,11 +450,14 @@ describe('SSH outputs, fuzzed', () => {
           expect(identities).toEqual(keys)
           expect(configured).toEqual(keys)
           const last = args.at(-1) as string
+          const written = (config.find((line) => line.startsWith('  User ')) as string).slice('  User '.length)
+
+          // In a `User` line `ssh` reads a pair of backslashes as one, and a single one as it is.
+          expect(written.replaceAll('\\\\', '\\')).toBe(username)
 
           if (/[\\$]/.test(username)) {
             // Such a name is in the config block alone, and the command goes by the block's alias.
             expect(config).toContain(`Host ${last}`)
-            expect(config).toContain(`  User ${username.replaceAll('\\', '\\\\')}`)
           } else {
             expect(last).toBe(`${username}@web.example.test`)
           }
