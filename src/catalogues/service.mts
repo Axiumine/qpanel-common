@@ -27,7 +27,7 @@ const WEB_URL = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i
 const SSH_URL = /^ssh:\/\/(?:[^/?#@:]+@)?[^/?#@]+(?:[/?#]|$)/i
 
 // The short form `git` writes: no scheme, and the path after a colon.
-const SCP_ADDRESS = /^git@(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\]):./
+const SCP_ADDRESS = /^git@(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+]):./
 
 // The length in characters, as PostgreSQL counts them.
 function lengthOf(value: string): number {
