@@ -14,8 +14,9 @@ Released by pushing the tag `v0.17.2`. The first published 0.17: its content is 
 
 ### Changed
 
-- The CI job makes the passwords of its throwaway Redis cluster at run time, instead of spelling them in `gates.yml`, where
-  Qodana read them as hardcoded passwords. **Ships no change to `dist/`.**
+- The CI job makes the passwords of its throwaway Redis cluster at run time instead of spelling them in `gates.yml`.
+- A failed `qodana` job names the rule, severity, file and line of each finding, never what it found.
+- **No change to `dist/`.**
 
 ## [0.17.1] - 2026-12-22
 
