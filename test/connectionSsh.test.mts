@@ -112,6 +112,12 @@ describe('the ssh command of each way to log in', () => {
     }
   )
 
+  it('doubles in a User line only a backslash that another follows', () => {
+    const found = outputs({ target: host({ username: 'a\\\\b' }) })
+
+    expect(text(found, 'ssh.config')).toContain('  User a\\\\\\b\n')
+  })
+
   it.each(['CORP\\svc$', 'CORP\\ada', 'svc$'])('keeps the directory user name %j off the command line', (username) => {
     const found = outputs({ target: host({ username }) })
     const command = text(found, 'ssh.command.0') as string
@@ -122,7 +128,7 @@ describe('the ssh command of each way to log in', () => {
     expect(command).not.toContain('@')
     expect(text(found, 'ssh.config')).toContain(`Host ${alias}\n`)
     expect(found.get('ssh.command.0')?.label).toContain('needs the ~/.ssh/config block')
-    expect(text(found, 'ssh.config')).toContain(`  User ${username.replaceAll('\\', '\\\\')}\n`)
+    expect(text(found, 'ssh.config')).toContain(`  User ${username}\n`)
   })
 })
 
@@ -384,7 +390,7 @@ describe('the config alias and values', () => {
   it('doubles each backslash of a user name and of a key path, which ssh would read as an escape', () => {
     const found = outputs({ target: host({ username: 'CORP\\ada', keyLocations: ['C:\\spare\\first'] }) })
 
-    expect(text(found, 'ssh.config')).toContain('  User CORP\\\\ada\n')
+    expect(text(found, 'ssh.config')).toContain('  User CORP\\ada\n')
     expect(text(found, 'ssh.config')).toContain('  IdentityFile "C:\\\\spare\\\\first"\n')
   })
 })
@@ -692,7 +698,7 @@ describe('a route with a user name a command line cannot carry', () => {
 
         expect(built.filter((output) => output.kind === 'command' && output.text.includes(username))).toEqual([])
         expect(built.filter((output) => output.text.includes('-J'))).toEqual([])
-        expect(built.at(-1)?.text).toContain(`  User ${username.replaceAll('\\', '\\\\')}\n`)
+        expect(built.at(-1)?.text).toContain(`  User ${username}\n`)
       }
     }
   )
