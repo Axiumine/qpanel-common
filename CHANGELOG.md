@@ -8,9 +8,18 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-22
+
+Released by pushing the tag `v0.17.3`. The first published 0.17: its content is what 0.17.0 below describes.
+
+### Fixed
+
+- Two test strings no longer spell a password in a URL after `connect`, which Qodana reports as a hardcoded password.
+  **No change to `dist/`.**
+
 ## [0.17.2] - 2026-12-22
 
-Released by pushing the tag `v0.17.2`. The first published 0.17: its content is what 0.17.0 below describes.
+**Never published**: the release run of the tag `v0.17.2` failed in the `qodana` job. Use 0.17.3.
 
 ### Changed
 
