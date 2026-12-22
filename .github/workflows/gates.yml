@@ -476,3 +476,9 @@ jobs:
           # (uid and gid of the runner, inside the container) could not write the runner's files.
           qodana scan --run-promo true --coverage-dir coverage --user 0:0 \
             --results-dir "$RUNNER_TEMP/qodana-results" --cache-dir "$RUNNER_TEMP/qodana-cache"
+
+      # The scan prints counts and a link that needs a login. This names the place of each finding, and nothing of what it
+      # found: the log is public.
+      - name: Name the findings
+        if: ${{ failure() }}
+        run: python3 -I .github/tools/print-qodana-findings.py "$RUNNER_TEMP/qodana-results"
