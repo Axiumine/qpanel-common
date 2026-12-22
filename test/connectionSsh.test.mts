@@ -654,7 +654,10 @@ describe('a jump whose user name a shell would read', () => {
   const gate = (username: string): SshHostDescription =>
     host({ name: 'Gate', host: 'gate.example.net', username, knockSequence: [{ port: 9000, protocol: 'udp' }] })
   const target = host({ port: 2022, keyLocations: ['~/keys/first'] })
-  const addresses = [{ label: 'vpn', host: '10.0.0.5', port: 22 }]
+  const addresses = [
+    { label: 'vpn', host: '10.0.0.5', port: 22 },
+    { label: 'lan', host: '192.168.1.5', port: 22 }
+  ]
 
   it('is reached by the config alias, which names no jump, no port and no knock on the command line', () => {
     const found = outputs({ jumps: [gate('CORP\\ada')], target, logins: [['publickey'], ['password']], addresses })
@@ -666,6 +669,7 @@ describe('a jump whose user name a shell would read', () => {
     expect(found.get('ssh.command.1')?.label).toBe(`Log in with password; ${NOTE}`)
     expect(text(found, 'ssh.address.0')).toBe(`ssh ${keyed} web-1-deploy-vpn`)
     expect(found.get('ssh.address.0')?.label).toBe(`Log in with public key, through vpn; ${NOTE}`)
+    expect(text(found, 'ssh.address.1')).toBe(`ssh ${keyed} web-1-deploy-lan`)
   })
 
   it.each(['CORP\\ada', 'svc$', 'a$HOME', 'trailing\\'])(

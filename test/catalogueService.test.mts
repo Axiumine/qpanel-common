@@ -91,6 +91,7 @@ describe('isRepositoryUrl', () => {
     ['an SSH address with one slash', 'ssh:/example.com/repo'],
     ['an SSH port out of range', 'ssh://example.com:70000/repo'],
     ['the git protocol', 'git://example.com/repo'],
+    ['text before an SSH scheme', 'see:ssh://example.com/repo'],
     ['the short form of another user', 'deploy@example.com:repo'],
     ['the short form in capitals', 'GIT@example.com:repo'],
     ['the short form with no path', 'git@example.com:'],
