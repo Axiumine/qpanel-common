@@ -10,6 +10,7 @@ import {
   type ConnectionOutput,
   type InstanceDescription,
   MASK,
+  type NodeChoice,
   type NodeDescription,
   type UserDescription
 } from '../../src/connection/types.mts'
@@ -368,6 +369,7 @@ export interface InputOverrides {
   readonly database?: string | null
   readonly user?: Partial<UserDescription>
   readonly password?: string | null
+  readonly nodeChoice?: NodeChoice
 }
 
 /** A standalone instance of `engine` with one node, the database `shop`, the user `app` and a password; `overrides` change any of it. */
@@ -385,7 +387,8 @@ export function connectionInput(engine: DbEngine, overrides: InputOverrides = {}
     nodes: overrides.nodes ?? [{ host: 'db1.example.test', port: DEFAULT_PORTS[engine], position: 0 }],
     database: overrides.database === undefined ? 'shop' : overrides.database,
     user: { username: 'app', hostPattern: null, roles: [], authDatabase: null, ...overrides.user },
-    password: overrides.password === undefined ? 'xS3cret-Pw' : overrides.password
+    password: overrides.password === undefined ? 'xS3cret-Pw' : overrides.password,
+    ...(overrides.nodeChoice === undefined ? {} : { nodeChoice: overrides.nodeChoice })
   }
 }
 

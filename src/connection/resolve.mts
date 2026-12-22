@@ -1,6 +1,6 @@
 import { DB_ENGINES, DB_TOPOLOGIES, type DbEngine, type DbTopology } from '../db/schema.mjs'
 import { consistsOf, IDENTIFIER_CHARACTERS } from './escape.mjs'
-import { type ConnectionInput, ConnectionInputError } from './types.mjs'
+import { type ConnectionInput, ConnectionInputError, type NodeDescription } from './types.mjs'
 
 /** A node of the instance, checked. */
 export interface ResolvedNode {
@@ -9,8 +9,8 @@ export interface ResolvedNode {
 }
 
 /**
- * A `ConnectionInput` that has been checked and normalized, which is all a per-engine builder ever sees: nodes sorted by
- * position, an empty string turned into `null`, and every piece of text known to be well-formed and free of control characters.
+ * A `ConnectionInput` that has been checked and normalized, which is all a per-engine builder ever sees: nodes chosen and
+ * ordered as `nodeChoice` says, an empty string turned into `null`, and every piece of text known to be well-formed and free of control characters.
  * The password, when there is one, is the raw secret: each builder escapes it for the place it writes it to.
  */
 export interface ResolvedConnection {
@@ -32,6 +32,45 @@ export interface ResolvedConnection {
 const HOST_CHARACTERS = `${IDENTIFIER_CHARACTERS}.`
 const IPV6_CHARACTERS = '0123456789abcdefABCDEF:.'
 const MAX_PORT = 65535
+const NODE_CHOICES: readonly unknown[] = [undefined, 'first', 'by_role']
+
+/** Where a node of each role goes with `by_role`: the lower the number, the earlier. Any other role comes last. */
+const ROLE_RANKS: ReadonlyMap<string, number> = new Map([
+  ['primary', 0],
+  ['master', 0],
+  ['router', 1],
+  ['proxy', 1],
+  ['mongos', 1]
+])
+const OTHER_RANK = 2
+
+/** The roles of a node that holds no data: a client that wants data is never pointed at one. */
+const NO_DATA_ROLES: ReadonlySet<string> = new Set(['witness', 'arbiter', 'arbitrator', 'sentinel'])
+
+function roleOf({ nodeRole }: NodeDescription): string {
+  return typeof nodeRole === 'string' ? nodeRole.toLowerCase() : ''
+}
+
+function rankOf(node: NodeDescription): number {
+  return ROLE_RANKS.get(roleOf(node)) ?? OTHER_RANK
+}
+
+/** The nodes `by_role` points a client at, from the nodes in position order. See `NodeChoice`. */
+function byRole(topology: DbTopology, nodes: readonly NodeDescription[]): readonly NodeDescription[] {
+  if (topology === 'sentinel') {
+    const sentinels = nodes.filter((node) => roleOf(node) === 'sentinel')
+
+    return sentinels.length === 0 ? nodes : sentinels
+  }
+
+  const holding = nodes.filter((node) => !NO_DATA_ROLES.has(roleOf(node)))
+
+  if (holding.length === 0 && nodes.length > 0) {
+    throw new ConnectionInputError('The instance has no node that holds data')
+  }
+
+  return holding.sort((a, b) => rankOf(a) - rankOf(b))
+}
 
 /**
  * Text a builder may write: well-formed Unicode with no control character. NUL, ESC, the rest of C0, DEL and C1 are refused
@@ -107,7 +146,7 @@ export function flagParam(params: Readonly<Record<string, unknown>>, key: string
 }
 
 /**
- * The node a single-host output names: the one with the lowest position. `resolveConnection` refuses an instance with no
+ * The node a single-host output names: the first as `nodeChoice` orders them (by default the lowest position). `resolveConnection` refuses an instance with no
  * nodes (a MongoDB DNS seed list apart, and that is a MongoDB-only case), so the throw is for a `ResolvedConnection`
  * built by hand.
  */
@@ -173,6 +212,13 @@ export function resolveConnection(input: ConnectionInput): ResolvedConnection {
     }
   }
 
+  if (!NODE_CHOICES.includes(input.nodeChoice)) {
+    throw new ConnectionInputError('Node choice is not a known choice')
+  }
+
+  const listed = [...input.nodes].sort((a, b) => a.position - b.position)
+  const chosen = input.nodeChoice === 'by_role' ? byRole(instance.topology, listed) : listed
+
   return {
     engine: instance.engine,
     topology: instance.topology,
@@ -180,7 +226,7 @@ export function resolveConnection(input: ConnectionInput): ResolvedConnection {
     tls: Object.is(instance.tls, true),
     srvHost,
     params: instance.params,
-    nodes: [...input.nodes].sort((a, b) => a.position - b.position).map(({ host, port }) => ({ host: inBrackets(host), port })),
+    nodes: chosen.map(({ host, port }) => ({ host: inBrackets(host), port })),
     database: optionalText(input.database, 'Database name must be text or null'),
     username: requiredText(user.username, 'User name must be non-empty text'),
     hostPattern: optionalText(user.hostPattern, 'Host pattern must be text or null'),

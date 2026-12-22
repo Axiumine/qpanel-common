@@ -74,6 +74,10 @@ run the shell outputs through `bash`, the snippets through a fake driver and the
 comparison. A privilege or ACL rule the catalogue does not accept is counted in a comment, never written. `password: null` writes the
 fixed `MASK`, never a part of the secret, and `ConnectionInputError` never quotes a value.
 
+⚠️ **A jump user name with `\` or `$` is never written into `-J`.** `ssh` hands the jump to a shell, and OpenSSH 10.6 refuses both
+characters on a command line, so no escaping is right for every version: the command goes by the config alias (`SHELL_READ` in
+`ssh.mts`). The default node order is pinned by the digests of `test/connectionDefaultNodes.test.mts` (parent ADR-034).
+
 ## Sessions
 
 ⚠️ **`src/session/` never touches a raw token key and never issues a multi-key command.** Every key comes from `createKeyspace` (`keyspace.mts`),

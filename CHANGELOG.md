@@ -8,8 +8,27 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-22
+
+Released by pushing the tag `v0.18.0`.
+
+### Added
+
+- `catalogues/service`: `isServiceUrl`, `isServiceVersion`, `isRepositoryUrl`, `SERVICE_URL_MAX_LENGTH`,
+  `SERVICE_VERSION_MAX_LENGTH`; browser-safe.
+- `db/schema`: `service.url`, `service.version` and `service.repositoryUrl` (the migration of `qpanel-db-setup` 0.12.0).
+- `connection/types`: `ConnectionInput.nodeChoice` (`first`, the default, or `by_role`), `NodeChoice` and
+  `NodeDescription.nodeRole`. The default output is that of 0.17.3 byte for byte.
+- `session/rateLimit`: `RATE_LIMITS.sshKnock`, 10 port knocks a minute.
+
+### Fixed
+
+- `connection/ssh`: a jump host user name with `\` or `$` no longer goes into `-J`, where a shell read it (and OpenSSH 10.6
+  refuses it). The commands of such a route use the `~/.ssh/config` alias, and their labels say so.
+- `catalogues/italian`: `isValidCodiceFiscale` checks the check digit of an 11-digit code. A code it took before may now be
+  refused.
 - Repo plumbing, **ships no change to `dist/`**: the `qodana` job removes the `.idea` files its scan leaves in the checkout,
-  which the runner's own user may not delete.
+  which the runner's own user may not delete. A test no longer repeats the literal of `RATE_LIMITS`.
 
 ## [0.17.3] - 2026-12-22
 

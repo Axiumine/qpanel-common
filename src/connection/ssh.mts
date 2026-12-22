@@ -76,6 +76,13 @@ const ENABLING_OPTIONS: Partial<Record<SshAuthMethod, string>> = {
 // `ssh` reads `EnableSSHKeysign` from the global file and nowhere else, so no command and no block of this file can set it.
 const KEYSIGN_NOTE = 'needs "EnableSSHKeysign yes" in /etc/ssh/ssh_config'
 
+// ⚠️ `ssh` runs a `-J` jump through a shell, which reads `\` and `$` in the jump's user name, and OpenSSH 10.6 refuses both on a
+// command line, so no escaping is right for every version. A `User` line of the config file is neither read by a shell nor
+// refused: a route with such a name is reached by its config alias, and no command names the jump.
+const SHELL_READ = /[\\$]/
+
+const CONFIG_NOTE = 'needs the ~/.ssh/config block: OpenSSH takes no \\ or $ in a jump user name on a command line'
+
 // No control character: it would end a line of the config or of the shell.
 const CONTROL = /[\u0000-\u001f\u007f]/
 
@@ -201,6 +208,11 @@ function authOptions(target: SshHostDescription, steps: readonly SshAuthMethod[]
   return identities.length === 0 ? preferred : [...identities, '-o IdentitiesOnly=yes', ...preferred]
 }
 
+// The line for a route no command line can carry: the config block has the jumps, the port and the knock of the first one.
+function aliasLine(target: SshHostDescription, name: string, steps: readonly SshAuthMethod[]): string {
+  return ['ssh', ...authOptions(target, steps), name].join(' ')
+}
+
 // The `ssh` line that logs in at `target`, after the knock of the host reached directly, when it has one.
 function sshLine(target: SshHostDescription, jumps: readonly SshHostDescription[], steps: readonly SshAuthMethod[]): string {
   const first = jumps[0] ?? target
@@ -248,6 +260,18 @@ function aliases(words: readonly string[]): string[] {
   })
 }
 
+// One alias per host of the route, then one per other address of the target.
+function routeAliases(
+  target: SshHostDescription,
+  route: readonly SshHostDescription[],
+  others: readonly SshAddressDescription[]
+): string[] {
+  return aliases([
+    ...route.map(({ name, username }) => `${name}-${username}`),
+    ...others.map(({ label }) => `${target.name}-${target.username}-${label}`)
+  ])
+}
+
 // `ssh` reads `\\` in a config argument as one backslash, so a literal one (`DOMAIN\name`) is doubled.
 function configText(text: string): string {
   return text.replaceAll('\\', '\\\\')
@@ -291,12 +315,9 @@ function knockMatch(hop: SshHostDescription, name: string): string[] {
 function configOutput(
   { target, logins, jumps }: SshInput,
   route: readonly SshHostDescription[],
-  others: readonly SshAddressDescription[]
+  others: readonly SshAddressDescription[],
+  names: readonly string[]
 ): ConnectionOutput {
-  const names = aliases([
-    ...route.map(({ name, username }) => `${name}-${username}`),
-    ...others.map(({ label }) => `${target.name}-${target.username}-${label}`)
-  ])
   const first = jumps[0] ?? target
   const at = others.map((address) => ({ ...target, host: address.host, port: address.port }))
   // With no jump host the target itself is reached directly, at whichever of its addresses is asked for.
@@ -349,18 +370,26 @@ export function buildSshOutputs(input: SshInput): ConnectionOutput[] {
   const checked: SshInput = { target, jumps, logins: input.logins }
   const route = [...jumps, target]
   const [preferred] = input.logins as [readonly SshAuthMethod[]]
+  const names = routeAliases(target, route, addresses)
+  const byAlias = jumps.some(({ username }) => SHELL_READ.test(username))
+  const note = byAlias ? `; ${CONFIG_NOTE}` : ''
+  // `name` is the config block of the address `at` is reached at.
+  const line = (at: SshHostDescription, name: number, steps: readonly SshAuthMethod[]): string =>
+    byAlias ? aliasLine(at, names[name] as string, steps) : sshLine(at, jumps, steps)
 
   return [
     ...knockOutputs(route),
-    ...input.logins.map((steps, way) => commandOutput(`ssh.command.${way}`, loginLabel(steps), sshLine(target, jumps, steps))),
+    ...input.logins.map((steps, way) =>
+      commandOutput(`ssh.command.${way}`, `${loginLabel(steps)}${note}`, line(target, jumps.length, steps))
+    ),
     ...addresses.map(({ label, host, port }, index) =>
       commandOutput(
         `ssh.address.${index}`,
-        `${loginLabel(preferred)}, through ${label}`,
-        sshLine({ ...target, host, port }, jumps, preferred)
+        `${loginLabel(preferred)}, through ${label}${note}`,
+        line({ ...target, host, port }, route.length + index, preferred)
       )
     ),
-    configOutput(checked, route, addresses)
+    configOutput(checked, route, addresses, names)
   ]
 }
 

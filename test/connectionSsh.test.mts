@@ -648,3 +648,48 @@ describe('knownHostsLines', () => {
     )
   })
 })
+
+describe('a jump whose user name a shell would read', () => {
+  const NOTE = 'needs the ~/.ssh/config block: OpenSSH takes no \\ or $ in a jump user name on a command line'
+  const gate = (username: string): SshHostDescription =>
+    host({ name: 'Gate', host: 'gate.example.net', username, knockSequence: [{ port: 9000, protocol: 'udp' }] })
+  const target = host({ port: 2022, keyLocations: ['~/keys/first'] })
+  const addresses = [{ label: 'vpn', host: '10.0.0.5', port: 22 }]
+
+  it('is reached by the config alias, which names no jump, no port and no knock on the command line', () => {
+    const found = outputs({ jumps: [gate('CORP\\ada')], target, logins: [['publickey'], ['password']], addresses })
+    const keyed = "-i '~/keys/first' -o IdentitiesOnly=yes -o PreferredAuthentications=publickey"
+
+    expect(text(found, 'ssh.command.0')).toBe(`ssh ${keyed} web-1-deploy`)
+    expect(found.get('ssh.command.0')?.label).toBe(`Log in with public key; ${NOTE}`)
+    expect(text(found, 'ssh.command.1')).toBe('ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password web-1-deploy')
+    expect(found.get('ssh.command.1')?.label).toBe(`Log in with password; ${NOTE}`)
+    expect(text(found, 'ssh.address.0')).toBe(`ssh ${keyed} web-1-deploy-vpn`)
+    expect(found.get('ssh.address.0')?.label).toBe(`Log in with public key, through vpn; ${NOTE}`)
+  })
+
+  it.each(['CORP\\ada', 'svc$', 'a$HOME', 'trailing\\'])(
+    'writes %j in the config block alone, on the jump nearest or farthest',
+    (username) => {
+      const plain = host({ name: 'Relay', host: 'relay.example.net', username: 'relay@corp' })
+
+      for (const jumps of [
+        [gate(username), plain],
+        [plain, gate(username)]
+      ]) {
+        const built = buildSshOutputs(input({ jumps, target, addresses }))
+
+        expect(built.filter((output) => output.kind === 'command' && output.text.includes(username))).toEqual([])
+        expect(built.filter((output) => output.text.includes('-J'))).toEqual([])
+        expect(built.at(-1)?.text).toContain(`  User ${username.replaceAll('\\', '\\\\')}\n`)
+      }
+    }
+  )
+
+  it('keeps -J for a jump user name no shell reads, whatever the target is called', () => {
+    const found = outputs({ jumps: [gate('name@corp.example')], target: host({ username: 'CORP\\svc$' }) })
+
+    expect(text(found, 'ssh.command.0')).toContain("-J 'name@corp.example@gate.example.net:22'")
+    expect(found.get('ssh.command.0')?.label).toBe('Log in with public key')
+  })
+})

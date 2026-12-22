@@ -23,6 +23,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/audit/writeAuditEvent` | `writeAuditEvent(db, event)`: one row of `audit_event`; `AuditEvent<TAction>` takes the service's own list of actions |
 | `@axiumine/qpanel-common/http/client` | `describeClient(ip, userAgent)` and `normalizeIp`: the caller as the audit trail and the rate limits want it; `USER_AGENT_MAX_LENGTH` |
 | `@axiumine/qpanel-common/catalogues/italian` | `isValidPartitaIva`, `isValidCodiceFiscale`, `isValidSdiCode`: shape, check digit and check character; browser-safe |
+| `@axiumine/qpanel-common/catalogues/service` | `isServiceUrl`, `isServiceVersion`, `isRepositoryUrl` and `SERVICE_URL_MAX_LENGTH`, `SERVICE_VERSION_MAX_LENGTH`: what a service record may say about its software; browser-safe |
 | `@axiumine/qpanel-common/auth/credentials` | `normalizeEmail`, `checkPassword` and the numbers of the password policy, the one copy the services and the SPA share; browser-safe |
 | `@axiumine/qpanel-common/config/infisical` | `loadInfisicalSecrets`: a program's secrets from a self-hosted Infisical, read when it starts |
 | `@axiumine/qpanel-common/catalogues/roles` | role catalogues per engine, `checkRoles` (free entries allowed, `unknown` is a warning); browser-safe |
@@ -172,7 +173,7 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   stale one. Without the cookie `logoutSession` could end the access half only; this is the call for that case.
 - **Rate limits** (`RATE_LIMITS`, fixed window): `loginIp` 20 attempts per 15 min per client network, `loginFailure` 10 **failed**
   logins per hour per email and client network together, `loginGlobal` 300 failed logins per hour per email, `refreshToken` 20 per minute,
-  `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `setupStatus` 60 per minute per client network, `emailChange` 5 per hour, `passwordChange` 10 per admin per hour (counted before the password is looked at), `emailConfirm` 20 per client address per hour.
+  `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `setupStatus` 60 per minute per client network, `emailChange` 5 per hour, `passwordChange` 10 per admin per hour (counted before the password is looked at), `emailConfirm` 20 per client address per hour, `sshKnock` 10 port knocks per minute.
   `loginEmail` (50 a hour for everyone together, which one host could spend to lock the admin out) is deprecated and goes at the next release.
   `assertUnderRateLimit` counts and throws `RateLimitError`. A limit that counts **failures** is read before the work
   (`assertBelowRateLimit`, one `GET`, nothing counted) and written after it failed (`recordRateLimitHit`), and a success may
@@ -410,7 +411,7 @@ const revealed = buildConnectionOutputs({ instance, nodes, database, user, passw
 ```
 
 The input is a plain description (`ConnectionInput`): the instance (`engine`, `topology`, `replicaSetName`, `tls`, `srvHost`,
-`params`), its `nodes` (`host`, `port`, `position`), the `database` (`null` for a management account), the `user` (`username`,
+`params`), its `nodes` (`host`, `port`, `position`, optionally `nodeRole`), an optional `nodeChoice`, the `database` (`null` for a management account), the `user` (`username`,
 `hostPattern`, `roles`, `authDatabase`) and `password`. The output is a list of `{ id, kind, language, label, text, secret }`. The
 ids are stable and the same masked or revealed, so the SPA builds once, calls `revealSecret`, and builds again. `secret` is `false`
 only for the output that never holds the password (`mongodb.mongosh-flags`, which asks for it).
@@ -431,6 +432,11 @@ and in the database of a `GRANT` puts a backslash before `_`, `%` and `\`; a lib
 ones through a fake driver, the env blocks through `eval`, and the SQL ones through a statement splitter, with quotes, backslashes,
 `$`, backticks, spaces, `@:/?#%`, Unicode and line breaks in the user, the password and the database.
 
+- `nodeChoice` says which nodes the outputs name. `first` (the default, parent ADR-034) takes them all in `position` order, whatever
+  their roles. `by_role` puts the node that takes writes first (`primary` or `master`), then a `router`, `proxy` or `mongos`, then the
+  others as listed (an unknown role keeps its place among them), and leaves out a `witness`, `arbiter`, `arbitrator` or `sentinel`. In a
+  `sentinel` topology it keeps the nodes marked `sentinel`, when there are any: those are what a client asks. An instance of which no
+  node holds data throws.
 - Input it cannot write safely throws `ConnectionInputError` with a fixed message that names the field and never the value: no
   node (a MongoDB DNS seed list apart), a host that is not a host name, an IPv4 or an IPv6 address, a port outside 1 to
   65535, an empty user name or password, text with a control character (C0, DEL or C1: NUL, a tab, a line break and the escape
@@ -490,13 +496,18 @@ its methods in order; any one way is enough.
 | Id | What |
 |---|---|
 | `ssh.knock.<hop>`, `ssh.knockClose.<hop>` | the `knock` command of a host that has one; a later hop is knocked from the one before |
-| `ssh.command.<way>` | `ssh` for one way to log in, through `-J`, with the first host's knock before it |
+| `ssh.command.<way>` | `ssh` for one way to log in, through `-J`, with the first host's knock before it; by the config alias when a jump's user name needs it (below) |
 | `ssh.address.<n>` | `ssh` to one of the target's other addresses, with the first way to log in |
 | `ssh.config` | the `~/.ssh/config` block of the route, and one more block per other address; a knock of the host reached directly runs from a `Match exec` line |
 
 `gssapi-with-mic` and `hostbased` add the option that turns them on. Host-based login also needs `EnableSSHKeysign yes` in
 `/etc/ssh/ssh_config`, which no command or user config can set: the label and the block say so. `knownHostsLines` answers one
 line per host key with every address, `[host]:port` when the port is not 22.
+
+A jump user name with `\` or `$` (`DOMAIN\name`, `svc$`) cannot go on a command line: `ssh` runs a `-J` jump through a shell,
+which reads both, and OpenSSH 10.6 refuses both there. Such a route gets no `-J`: `ssh.command.<way>` and `ssh.address.<n>` are
+`ssh <options> <alias>`, their labels say that they need the `~/.ssh/config` block, and the block's `User` lines carry the names,
+which no shell reads. The knock of the first host is the block's `Match exec` line.
 
 ⚠️ No output holds a secret: a password, a passphrase and a one-time code are typed at the prompt. Input a command
 cannot carry throws `ConnectionInputError` with a fixed message. `catalogues/ssh` holds the rules the resource service

@@ -217,6 +217,12 @@ export interface ServiceTable {
    * as `127.0.0.1`.
    */
   host: string | null
+  /** An `http` or `https` address without user name or password (`isServiceUrl` of `catalogues/service`), or `null`. */
+  url: string | null
+  /** The version of the software, 1 to 100 characters (`isServiceVersion`), or `null`. */
+  version: string | null
+  /** Where the source is, without a password (`isRepositoryUrl`), or `null`. */
+  repositoryUrl: string | null
   /**
    * The three billing columns are all `null` or all set (`service_billing_all_or_none`): a service with no price is not
    * invoiced on its own. Same meaning as on `DomainTable`.

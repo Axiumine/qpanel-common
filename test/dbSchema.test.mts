@@ -190,6 +190,9 @@ describe('the Database type', () => {
       port?: number | null
       idServer?: string | null
       host?: string | null
+      url?: string | null
+      version?: string | null
+      repositoryUrl?: string | null
       priceCents?: number | null
       invoiceFrequency?: InvoiceFrequency | null
       paymentTermsDays?: number | null
@@ -200,6 +203,9 @@ describe('the Database type', () => {
     expectTypeOf<Selectable<Database['service']>['priceCents']>().toEqualTypeOf<number | null>()
     expectTypeOf<Selectable<Database['service']>['invoiceFrequency']>().toEqualTypeOf<InvoiceFrequency | null>()
     expectTypeOf<Selectable<Database['service']>['paymentTermsDays']>().toEqualTypeOf<number | null>()
+    expectTypeOf<Selectable<Database['service']>['url']>().toEqualTypeOf<string | null>()
+    expectTypeOf<Selectable<Database['service']>['version']>().toEqualTypeOf<string | null>()
+    expectTypeOf<Selectable<Database['service']>['repositoryUrl']>().toEqualTypeOf<string | null>()
   })
 
   it('names a server by its datacenter and a name, and leaves the notes out of an insert', () => {
