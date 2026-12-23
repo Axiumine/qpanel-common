@@ -215,6 +215,10 @@ describe('the Database type', () => {
       idDatacenter: string
       name: string
       notes?: string | null
+      publicIpv4?: string[] | undefined
+      publicIpv6?: string[] | undefined
+      privateIpv4?: string[] | undefined
+      privateIpv6?: string[] | undefined
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()

@@ -8,6 +8,15 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-23
+
+Released by pushing the tag `v0.20.0`. Needs `qpanel-db-setup` 0.14.0 for the four columns.
+
+### Added
+
+- `db/schema`: `server.publicIpv4`, `server.publicIpv6`, `server.privateIpv4` and `server.privateIpv6`, lists of addresses,
+  optional on insert.
+
 ## [0.19.0] - 2026-12-22
 
 Released by pushing the tag `v0.19.0`. Needs `qpanel-db-setup` 0.13.0 for the table `email_change`.

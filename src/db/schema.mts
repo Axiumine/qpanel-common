@@ -14,7 +14,7 @@ import type { SecretPurpose } from '../encryption/secretCipher.mjs'
  * - `date` is the calendar date as the string `YYYY-MM-DD` (`createPool` keeps `pg` from turning it into a `Date` at
  *   local midnight, which shifts the day under any time zone but the server's).
  * - `bigint` is a `string`: a JS number cannot hold every value.
- * - `bytea` is a `Buffer`; `citext` and `inet` are strings; `text[]` is a `string[]`.
+ * - `bytea` is a `Buffer`; `citext` and `inet` are strings; `text[]` and `inet[]` are `string[]`.
  * - `jsonb` is read as an object and written as JSON text, which is what `pg` needs to tell an object from an array.
  * - A column with a default (ids, timestamps, flags, identity) is `Generated<>` and optional on insert. A nullable one
  *   is optional on insert without it.
@@ -272,6 +272,12 @@ export interface ServerTable {
   /** Unique within its datacenter, ignoring case (`citext`). */
   name: string
   notes: string | null
+  /** Public addresses of each family, 32 at most, none by default (`inet[]`, read as strings in canonical form). */
+  publicIpv4: Generated<string[]>
+  publicIpv6: Generated<string[]>
+  /** Private addresses of each family, under the same rules. */
+  privateIpv4: Generated<string[]>
+  privateIpv6: Generated<string[]>
   createdAt: Timestamp
   updatedAt: Timestamp
 }
