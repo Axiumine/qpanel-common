@@ -80,6 +80,7 @@ describe('the Database type', () => {
       | 'subdomain'
       | 'service'
       | 'datacenter'
+      | 'datacenterMapView'
       | 'server'
       | 'dbInstance'
       | 'dbInstanceNode'
