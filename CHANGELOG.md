@@ -10,12 +10,12 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [0.20.0] - 2026-12-23
 
-Released by pushing the tag `v0.20.0`. Needs `qpanel-db-setup` 0.14.0 for the four columns.
+Released by pushing the tag `v0.20.0`. Needs `qpanel-db-setup` 0.14.0 for the five columns.
 
 ### Added
 
-- `db/schema`: `server.publicIpv4`, `server.publicIpv6`, `server.privateIpv4` and `server.privateIpv6`, lists of addresses,
-  optional on insert.
+- `db/schema`: `server.publicIpv4`, `server.publicIpv6`, `server.privateIpv4`, `server.privateIpv6` and `server.floatingIps`,
+  lists of addresses, optional on insert.
 
 ## [0.19.0] - 2026-12-22
 
