@@ -206,7 +206,7 @@ const grip = new Keygrip(keyMaterials, KEYGRIP_ALGORITHM) // 'sha512'
   stale one. Without the cookie `logoutSession` could end the access half only; this is the call for that case.
 - **Rate limits** (`RATE_LIMITS`, fixed window): `loginIp` 20 attempts per 15 min per client network, `loginFailure` 10 **failed**
   logins per hour per email and client network together, `loginGlobal` 300 failed logins per hour per email, `refreshToken` 20 per minute,
-  `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `setupStatus` 60 per minute per client network, `emailChange` 5 per hour, `passwordChange` 10 per admin per hour (counted before the password is looked at), `emailConfirm` 20 per client address per hour, `sshKnock` 10 port knocks per minute.
+  `refreshFamily` 20 pairs per hour, `revealSecret` 30 per minute per admin, `setup` 10 per hour, `setupStatus` 60 per minute per client network, `emailChange` 5 per hour, `passwordChange` 10 per admin per hour (counted before the password is looked at), `emailConfirm` 20 per client address per hour, `sshKnock` 10 port knocks per minute, `geoSearch` 1 OpenStreetMap place search per second.
   `loginEmail` (50 a hour for everyone together, which one host could spend to lock the admin out) is deprecated and goes at the next release.
   `assertUnderRateLimit` counts and throws `RateLimitError`. A limit that counts **failures** is read before the work
   (`assertBelowRateLimit`, one `GET`, nothing counted) and written after it failed (`recordRateLimitHit`), and a success may

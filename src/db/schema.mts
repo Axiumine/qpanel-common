@@ -260,7 +260,23 @@ export interface DatacenterTable {
   name: string
   provider: string | null
   region: string | null
+  /** The name OpenStreetMap gives the place, set with `latitude` and `longitude` or not at all. A datacenter has `region` or this. */
+  geoRegion: string | null
+  latitude: number | null
+  longitude: number | null
   notes: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** Where the datacenter map was last left: one row per admin, so one at most. */
+export interface DatacenterMapViewTable {
+  /** The admin's id, so 1: the primary key. */
+  idAdmin: Generated<number>
+  latitude: number
+  longitude: number
+  /** The zoom level of the map, 0 to 19. */
+  zoom: number
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -521,6 +537,7 @@ export interface Database {
   subdomain: SubdomainTable
   service: ServiceTable
   datacenter: DatacenterTable
+  datacenterMapView: DatacenterMapViewTable
   server: ServerTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable

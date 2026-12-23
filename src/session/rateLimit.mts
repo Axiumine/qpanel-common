@@ -62,6 +62,7 @@ export interface RateLimitPolicy {
  *   keeps a guess from succeeding: it keeps an address from hashing and looking up tokens for ever. The bucket `email-confirm`
  *   is no prefix of `email-change`, nor the other way round.
  * - `sshKnock`: port knocks the panel sends, per admin per minute: each one puts packets on the network towards a stored host.
+ * - `geoSearch`: place searches sent to OpenStreetMap's geocoder, for everyone together: its usage policy allows one a second.
  */
 export const RATE_LIMITS = {
   loginIp: { bucket: 'login:ip', limit: 20, windowSeconds: 900 },
@@ -77,7 +78,8 @@ export const RATE_LIMITS = {
   passwordChange: { bucket: 'password-change', limit: 10, windowSeconds: 3600 },
   passwordConfirm: { bucket: 'password-confirm', limit: 10, windowSeconds: 3600 },
   emailConfirm: { bucket: 'email-confirm', limit: 20, windowSeconds: 3600 },
-  sshKnock: { bucket: 'ssh-knock', limit: 10, windowSeconds: 60 }
+  sshKnock: { bucket: 'ssh-knock', limit: 10, windowSeconds: 60 },
+  geoSearch: { bucket: 'geo-search', limit: 1, windowSeconds: 1 }
 } as const satisfies Record<string, RateLimitPolicy>
 
 /**

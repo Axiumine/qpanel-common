@@ -39,7 +39,8 @@ describe('RATE_LIMITS', () => {
       'passwordChange password-change 10 3600',
       'passwordConfirm password-confirm 10 3600',
       'emailConfirm email-confirm 20 3600',
-      'sshKnock ssh-knock 10 60'
+      'sshKnock ssh-knock 10 60',
+      'geoSearch geo-search 1 1'
     ])
   })
 

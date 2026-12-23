@@ -8,6 +8,15 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-23
+
+Released by pushing the tag `v0.21.0`. Needs `qpanel-db-setup` 0.15.0 for the table `datacenter_map_view` and the new columns.
+
+### Added
+
+- `db/schema`: `datacenter.geoRegion`, `latitude` and `longitude`, and the table `datacenterMapView`.
+- `session/rateLimit`: `RATE_LIMITS.geoSearch`, one place search a second for everyone together.
+
 ## [0.20.0] - 2026-12-23
 
 Released by pushing the tag `v0.20.0`. Needs `qpanel-db-setup` 0.14.0 for the five columns.
