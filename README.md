@@ -32,7 +32,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in and per other address, the `~/.ssh/config` block; `knownHostsLines`; no secret; browser-safe |
 | `@axiumine/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
 | `@axiumine/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
-| `@axiumine/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the enums as constants and types, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
+| `@axiumine/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the enums as constants and types, `SERVER_RENEWAL_MONTHS`, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
 | `@axiumine/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
 | `@axiumine/qpanel-common/db/emailChange` | the pending change of the admin's email (ADR-009): [Email change](#email-change) |
 | `@axiumine/qpanel-common/encryption/masterKeyRing` | read, validate, extend and serialize the master key file |

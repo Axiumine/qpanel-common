@@ -8,6 +8,16 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-23
+
+Released by pushing the tag `v0.22.0`. Needs `qpanel-db-setup` 0.15.0.
+
+### Added
+
+- `db/schema`: the tables `serverDisk` and `isoImage`; `server` gains `cpuCount`, `ramGb`, `monthlyPriceCents`,
+  `renewalMonths` and `idIsoImage`; `DISK_TECHNOLOGIES` and `SERVER_RENEWAL_MONTHS`. Needs the `qpanel-db-setup` migration
+  `server-hardware-and-iso-images`.
+
 ## [0.21.0] - 2026-12-23
 
 Released by pushing the tag `v0.21.0`. Needs `qpanel-db-setup` 0.15.0 for the table `datacenter_map_view` and the new columns.
