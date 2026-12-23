@@ -219,6 +219,7 @@ describe('the Database type', () => {
       publicIpv6?: string[] | undefined
       privateIpv4?: string[] | undefined
       privateIpv6?: string[] | undefined
+      floatingIps?: string[] | undefined
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()

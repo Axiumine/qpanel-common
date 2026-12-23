@@ -278,6 +278,8 @@ export interface ServerTable {
   /** Private addresses of each family, under the same rules. */
   privateIpv4: Generated<string[]>
   privateIpv6: Generated<string[]>
+  /** Floating addresses, of either family, under the same rules. */
+  floatingIps: Generated<string[]>
   createdAt: Timestamp
   updatedAt: Timestamp
 }
