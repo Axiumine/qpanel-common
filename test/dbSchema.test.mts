@@ -9,10 +9,12 @@ import {
   DB_TOPOLOGIES,
   type DbEngine,
   type DbTopology,
+  DISK_TECHNOLOGIES,
   type Environment,
   ENVIRONMENTS,
   INVOICE_FREQUENCIES,
   type InvoiceFrequency,
+  SERVER_RENEWAL_MONTHS,
   SERVICE_CREDENTIAL_KINDS,
   type ServiceCredentialKind,
   SSH_KEY_KINDS,
@@ -44,6 +46,14 @@ describe('the enums of the database', () => {
 
   it('lists the invoice frequencies in the order of the qpanel.invoice_frequency enum', () => {
     expect(INVOICE_FREQUENCIES).toEqual(['monthly', 'quarterly', 'semiannual', 'annual', 'one_off'])
+  })
+
+  it('lists the disk technologies in the order of the qpanel.disk_technology enum', () => {
+    expect(DISK_TECHNOLOGIES).toEqual(['hdd', 'sata', 'nvme'])
+  })
+
+  it('lists the renewal periods of a server', () => {
+    expect(SERVER_RENEWAL_MONTHS).toEqual([1, 2, 4, 6, 12, 24, 36, 48])
   })
 
   it('lists the SSH key kinds in the order of the qpanel.ssh_key_kind enum', () => {
@@ -82,6 +92,8 @@ describe('the Database type', () => {
       | 'datacenter'
       | 'datacenterMapView'
       | 'server'
+      | 'serverDisk'
+      | 'isoImage'
       | 'dbInstance'
       | 'dbInstanceNode'
       | 'dbAccount'
@@ -221,6 +233,11 @@ describe('the Database type', () => {
       privateIpv4?: string[] | undefined
       privateIpv6?: string[] | undefined
       floatingIps?: string[] | undefined
+      cpuCount?: number | null
+      ramGb?: number | null
+      monthlyPriceCents?: number | null
+      renewalMonths?: number | null
+      idIsoImage?: string | null
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()

@@ -56,6 +56,16 @@ export const INVOICE_FREQUENCIES = ['monthly', 'quarterly', 'semiannual', 'annua
 
 export type InvoiceFrequency = (typeof INVOICE_FREQUENCIES)[number]
 
+/** The values of the `qpanel.disk_technology` enum: what a disk of a server is. */
+export const DISK_TECHNOLOGIES = ['hdd', 'sata', 'nvme'] as const
+
+export type DiskTechnology = (typeof DISK_TECHNOLOGIES)[number]
+
+/** How many months one renewal of a server can cover (`server_renewal_months_allowed`). */
+export const SERVER_RENEWAL_MONTHS = [1, 2, 4, 6, 12, 24, 36, 48] as const
+
+export type ServerRenewalMonths = (typeof SERVER_RENEWAL_MONTHS)[number]
+
 /**
  * The values of the `qpanel.ssh_key_kind` enum: a private key file, a FIDO2 security key (a passkey: `sk-ssh-ed25519` or
  * `sk-ecdsa`), or a key whose public half a certificate authority signed.
@@ -296,6 +306,37 @@ export interface ServerTable {
   privateIpv6: Generated<string[]>
   /** Floating addresses, of either family, under the same rules. */
   floatingIps: Generated<string[]>
+  /** More than zero when known, like `ramGb`. */
+  cpuCount: number | null
+  ramGb: number | null
+  /** What a month of the server costs, in euro cents (EUR is the only currency, ADR-019). */
+  monthlyPriceCents: number | null
+  /** One of `SERVER_RENEWAL_MONTHS`. */
+  renewalMonths: number | null
+  /** The ISO image the server was installed from. */
+  idIsoImage: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** One disk of a server, listed in the order of `position` (from 0). */
+export interface ServerDiskTable {
+  id: Id
+  idServer: string
+  position: number
+  sizeGb: number
+  technology: DiskTechnology
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** An ISO image of the list kept in the settings. Its name is unique ignoring case (`citext`). */
+export interface IsoImageTable {
+  id: Id
+  name: string
+  /** `image/png`, `image/jpeg` or `image/webp`, set with `imageBytes` or not at all. At most 128 KB. */
+  imageMime: string | null
+  imageBytes: Buffer | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -539,6 +580,8 @@ export interface Database {
   datacenter: DatacenterTable
   datacenterMapView: DatacenterMapViewTable
   server: ServerTable
+  serverDisk: ServerDiskTable
+  isoImage: IsoImageTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable
   sshLogin: SshLoginTable

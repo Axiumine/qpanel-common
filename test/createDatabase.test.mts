@@ -75,6 +75,8 @@ const TABLES: Record<keyof Database, string> = {
   datacenter: 'datacenter',
   datacenterMapView: 'datacenter_map_view',
   server: 'server',
+  serverDisk: 'server_disk',
+  isoImage: 'iso_image',
   dbInstance: 'db_instance',
   dbInstanceNode: 'db_instance_node',
   dbAccount: 'db_account',
