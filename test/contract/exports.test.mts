@@ -76,6 +76,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'parseKnockPort',
     'parseSshLogin'
   ],
+  './connection/defaults': ['defaultNodePort', 'defaultServerAddress'],
   './connection/outputs': ['buildConnectionOutputs'],
   './connection/ssh': ['buildSshOutputs', 'knownHostsLines'],
   './connection/types': ['ConnectionInputError', 'MASK'],

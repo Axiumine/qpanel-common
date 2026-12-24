@@ -96,6 +96,7 @@ describe('the Database type', () => {
       | 'isoImage'
       | 'dbInstance'
       | 'dbInstanceNode'
+      | 'dbInstanceNodeAddress'
       | 'dbAccount'
       | 'appDatabase'
       | 'appDatabaseUser'
@@ -157,10 +158,18 @@ describe('the Database type', () => {
       id?: string | undefined
       idDbInstance: string
       idDatacenter: string
-      host: string
-      port: number
+      idServer?: string | null
       nodeRole?: string | null
       position?: number | undefined
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Flat<Insertable<Database['dbInstanceNodeAddress']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idDbInstanceNode: string
+      position: number
+      host?: string | null
+      port?: number | null
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()
