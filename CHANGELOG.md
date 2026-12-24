@@ -8,6 +8,22 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-24
+
+Needs `qpanel-db-setup` 0.17.0.
+
+### Added
+
+- `connection/defaults`: `defaultNodePort` (the engine's port, 26379 for a Redis Sentinel) and `defaultServerAddress` (the first
+  private IPv4, public IPv4, private IPv6, public IPv6 or floating address of a server), what a node with no address listens on.
+  Browser-safe.
+- `db/schema`: the table `dbInstanceNodeAddress`; `dbInstanceNode` gains `idServer`.
+
+### Removed
+
+- **Breaking**: `db/schema`: `dbInstanceNode` has no `host` and no `port`: they are in `dbInstanceNodeAddress`, as in the
+  `qpanel-db-setup` migration `db-instance-node-server`.
+
 ## [0.22.0] - 2026-12-23
 
 Released by pushing the tag `v0.22.0`. Needs `qpanel-db-setup` 0.15.0.

@@ -79,6 +79,7 @@ const TABLES: Record<keyof Database, string> = {
   isoImage: 'iso_image',
   dbInstance: 'db_instance',
   dbInstanceNode: 'db_instance_node',
+  dbInstanceNodeAddress: 'db_instance_node_address',
   dbAccount: 'db_account',
   appDatabase: 'app_database',
   appDatabaseUser: 'app_database_user',
@@ -154,14 +155,14 @@ describe('createDatabaseFromDialect: the SQL it compiles', () => {
     const { db } = dummyDatabase()
     const query = db
       .insertInto('dbInstanceNode')
-      .values({ idDbInstance: 'a', idDatacenter: 'b', host: 'db1.example.test', port: 27017 })
+      .values({ idDbInstance: 'a', idDatacenter: 'b', idServer: 'c', nodeRole: 'primary' })
       .returning(['id', 'createdAt'])
       .compile()
 
     expect(query.sql).toBe(
-      'insert into "qpanel"."db_instance_node" ("id_db_instance", "id_datacenter", "host", "port") values ($1, $2, $3, $4) returning "id", "created_at"'
+      'insert into "qpanel"."db_instance_node" ("id_db_instance", "id_datacenter", "id_server", "node_role") values ($1, $2, $3, $4) returning "id", "created_at"'
     )
-    expect(query.parameters).toEqual(['a', 'b', 'db1.example.test', 27017])
+    expect(query.parameters).toEqual(['a', 'b', 'c', 'primary'])
   })
 
   it('writes an update and a delete against the qpanel tables', () => {

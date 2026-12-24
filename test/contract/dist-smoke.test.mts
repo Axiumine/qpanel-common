@@ -99,8 +99,8 @@ describe('dist smoke: db', () => {
 
     expect(DATABASE_SCHEMA).toBe('qpanel')
     expect(DB_ENGINES).toContain('postgres')
-    expect(db.selectFrom('dbInstanceNode').select(['idDbInstance', 'host']).compile().sql).toBe(
-      'select "id_db_instance", "host" from "qpanel"."db_instance_node"'
+    expect(db.selectFrom('dbInstanceNode').select(['idDbInstance', 'idServer']).compile().sql).toBe(
+      'select "id_db_instance", "id_server" from "qpanel"."db_instance_node"'
     )
   })
 

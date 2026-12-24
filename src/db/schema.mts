@@ -514,10 +514,23 @@ export interface DbInstanceNodeTable {
   id: Id
   idDbInstance: string
   idDatacenter: string
-  host: string
-  port: number
+  /** The server the node runs on, in that datacenter. `null` only for a node written before a node named one. */
+  idServer: string | null
   nodeRole: string | null
   position: Generated<number>
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** One thing a node listens on, listed in the order of `position` (from 0). */
+export interface DbInstanceNodeAddressTable {
+  id: Id
+  idDbInstanceNode: string
+  position: number
+  /** A host name or an IP literal. `null` for the server's default address. */
+  host: string | null
+  /** `null` for the engine's default port. */
+  port: number | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -594,6 +607,7 @@ export interface Database {
   domainReminder: DomainReminderTable
   dbInstance: DbInstanceTable
   dbInstanceNode: DbInstanceNodeTable
+  dbInstanceNodeAddress: DbInstanceNodeAddressTable
   dbAccount: DbAccountTable
   appDatabase: AppDatabaseTable
   appDatabaseUser: AppDatabaseUserTable
