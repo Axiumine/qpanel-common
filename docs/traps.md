@@ -25,6 +25,10 @@ Building blocks only; nothing here listens on a port, reads an environment varia
 
 ## Releases
 
+⚠️ **The release runs no test (parent ADR-096).** Tag the commit a pull request left on `main`: the gates fail unless the tagged
+tree is the head of a merged pull request whose `gates` check passed, with a coverage report a pull request run kept for it,
+and GitHub keeps that report for 90 days. A tag that fails this check is burnt: fix through a pull request, bump the version.
+
 ⚠️ **A published release is the only way an edit here reaches a consumer.** Bump, changelog, merge, push `main`, then push the
 tag `v<version>`: `.github/workflows/release.yml` publishes it with npm trusted publishing (parent ADR-027). Then move each
 consumer's range. Never `yarn link`, `file:`, `portal:`, `cp` or `rsync` a build into a consumer. The package is **public**
