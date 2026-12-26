@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.24.0.
+
+### Added
+
+- `db/schema`: `CURRENCIES` and `Currency`, and `server.monthlyPriceCurrency`, the currency of its monthly price.
+
 ## [0.29.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.23.0.
