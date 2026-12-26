@@ -3,6 +3,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
   ADMIN_ID,
+  CURRENCIES,
+  type Currency,
   type Database,
   DATABASE_SCHEMA,
   DB_ENGINES,
@@ -50,6 +52,7 @@ describe('the enums of the database', () => {
 
   it('lists the disk technologies in the order of the qpanel.disk_technology enum', () => {
     expect(DISK_TECHNOLOGIES).toEqual(['hdd', 'sata', 'nvme'])
+    expect(CURRENCIES).toEqual(['eur', 'usd', 'gbp', 'chf'])
   })
 
   it('lists the renewal periods of a server', () => {
@@ -249,6 +252,7 @@ describe('the Database type', () => {
       cpuCount?: number | null
       ramGb?: number | null
       monthlyPriceCents?: number | null
+      monthlyPriceCurrency?: Currency | undefined
       renewalMonths?: number | null
       renewalDate?: string | null
       idIsoImage?: string | null

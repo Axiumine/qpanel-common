@@ -61,6 +61,11 @@ export const DISK_TECHNOLOGIES = ['hdd', 'sata', 'nvme'] as const
 
 export type DiskTechnology = (typeof DISK_TECHNOLOGIES)[number]
 
+/** The values of the `qpanel.currency` enum, the currencies a server's monthly price can be in: each has two decimals. */
+export const CURRENCIES = ['eur', 'usd', 'gbp', 'chf'] as const
+
+export type Currency = (typeof CURRENCIES)[number]
+
 /** How many months one renewal of a server can cover (`server_renewal_months_allowed`). */
 export const SERVER_RENEWAL_MONTHS = [1, 2, 4, 6, 12, 24, 36, 48] as const
 
@@ -349,8 +354,10 @@ export interface ServerTable {
   /** More than zero when known, like `ramGb`. */
   cpuCount: number | null
   ramGb: number | null
-  /** What a month of the server costs, in euro cents (EUR is the only currency, ADR-019). */
+  /** What a month of the server costs, in hundredths of `monthlyPriceCurrency`. */
   monthlyPriceCents: number | null
+  /** One of `CURRENCIES`, `eur` unless said otherwise. */
+  monthlyPriceCurrency: Generated<Currency>
   /** One of `SERVER_RENEWAL_MONTHS`. */
   renewalMonths: number | null
   /** The day it renews, `YYYY-MM-DD`: `renewalMonths` count from it. */
