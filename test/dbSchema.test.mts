@@ -263,6 +263,9 @@ describe('the Database type', () => {
       websiteUrl?: string | null
       username?: string | null
       idSecret?: string | null
+      logoMime?: string | null
+      logoBytes?: Buffer | null
+      color?: string | null
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()
