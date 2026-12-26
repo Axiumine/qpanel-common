@@ -61,6 +61,16 @@ export const DISK_TECHNOLOGIES = ['hdd', 'sata', 'nvme'] as const
 
 export type DiskTechnology = (typeof DISK_TECHNOLOGIES)[number]
 
+/** The values of the `qpanel.raid_kind` enum: who runs a RAID group, a controller or the operating system. */
+export const RAID_KINDS = ['hardware', 'software'] as const
+
+export type RaidKind = (typeof RAID_KINDS)[number]
+
+/** The values of the `qpanel.raid_level` enum. */
+export const RAID_LEVELS = ['raid0', 'raid1', 'raid5', 'raid6', 'raid10', 'raid50', 'raid60'] as const
+
+export type RaidLevel = (typeof RAID_LEVELS)[number]
+
 /** How many months one renewal of a server can cover (`server_renewal_months_allowed`). */
 export const SERVER_RENEWAL_MONTHS = [1, 2, 4, 6, 12, 24, 36, 48] as const
 
@@ -361,10 +371,23 @@ export interface ServerTable {
   updatedAt: Timestamp
 }
 
-/** One disk of a server, listed in the order of `position` (from 0). */
+/** One RAID group of a server, listed in the order of `position` (from 0). */
+export interface ServerRaidGroupTable {
+  id: Id
+  idServer: string
+  position: number
+  kind: RaidKind
+  level: RaidLevel
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** One disk of a server. `position` (from 0) orders it within its RAID group, or among the server's disks that are in none. */
 export interface ServerDiskTable {
   id: Id
   idServer: string
+  /** A group of the same server (the writer's rule), or null for a disk that is in none. */
+  idRaidGroup: string | null
   position: number
   sizeGb: number
   technology: DiskTechnology
@@ -638,6 +661,7 @@ export interface Database {
   datacenterMapView: DatacenterMapViewTable
   datacenterProvider: DatacenterProviderTable
   server: ServerTable
+  serverRaidGroup: ServerRaidGroupTable
   serverDisk: ServerDiskTable
   isoImage: IsoImageTable
   sshAccess: SshAccessTable

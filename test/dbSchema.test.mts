@@ -14,6 +14,8 @@ import {
   ENVIRONMENTS,
   INVOICE_FREQUENCIES,
   type InvoiceFrequency,
+  RAID_KINDS,
+  RAID_LEVELS,
   SERVER_RENEWAL_MONTHS,
   SERVICE_CREDENTIAL_KINDS,
   type ServiceCredentialKind,
@@ -50,6 +52,11 @@ describe('the enums of the database', () => {
 
   it('lists the disk technologies in the order of the qpanel.disk_technology enum', () => {
     expect(DISK_TECHNOLOGIES).toEqual(['hdd', 'sata', 'nvme'])
+  })
+
+  it('lists the RAID kinds and levels in the order of the qpanel.raid_kind and qpanel.raid_level enums', () => {
+    expect(RAID_KINDS).toEqual(['hardware', 'software'])
+    expect(RAID_LEVELS).toEqual(['raid0', 'raid1', 'raid5', 'raid6', 'raid10', 'raid50', 'raid60'])
   })
 
   it('lists the renewal periods of a server', () => {
@@ -95,6 +102,7 @@ describe('the Database type', () => {
       | 'datacenterMapView'
       | 'datacenterProvider'
       | 'server'
+      | 'serverRaidGroup'
       | 'serverDisk'
       | 'isoImage'
       | 'dbInstance'
