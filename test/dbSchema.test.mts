@@ -250,6 +250,7 @@ describe('the Database type', () => {
       ramGb?: number | null
       monthlyPriceCents?: number | null
       renewalMonths?: number | null
+      renewalDate?: string | null
       idIsoImage?: string | null
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
