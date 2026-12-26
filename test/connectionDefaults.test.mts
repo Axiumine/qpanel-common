@@ -34,6 +34,12 @@ describe('defaultServerAddress', () => {
     }
   )
 
+  it('passes over an address with a prefix length, a network nothing connects to', () => {
+    expect(defaultServerAddress({ ...NONE, publicIpv6: ['2001:db8:1::/64', '2001:db8::1'] })).toBe('2001:db8::1')
+    expect(defaultServerAddress({ ...NONE, publicIpv6: ['2001:db8::/64'], floatingIps: ['192.0.2.9'] })).toBe('192.0.2.9')
+    expect(defaultServerAddress({ ...NONE, publicIpv6: ['2001:db8::/64'] })).toBeNull()
+  })
+
   it('is null for a server with no address', () => {
     expect(defaultServerAddress(NONE)).toBeNull()
   })
