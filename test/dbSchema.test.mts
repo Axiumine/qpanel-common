@@ -97,6 +97,8 @@ describe('the Database type', () => {
       | 'server'
       | 'serverDisk'
       | 'isoImage'
+      | 'gpu'
+      | 'serverGpu'
       | 'dbInstance'
       | 'dbInstanceNode'
       | 'dbInstanceNodeAddress'
