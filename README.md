@@ -618,8 +618,8 @@ parent workspace (a fresh `yarn install` also does it).
 | `yarn test:mutation` | Stryker, mutation score 100. **Never by hand**: CI runs it on a `v*` tag |
 
 The hooks run no tests and no scan: `pre-commit` checks secrets and lints the staged files, `pre-push` lint and types. CI adds
-SAST, advisories, the exports contract and coverage 100 on a pull request and on `main`, and mutation 100 and Qodana on a `v*` tag. Run
-`yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
+SAST and advisories on a pull request, on `main` and on a tag; the exports contract and coverage 100 on a pull request alone
+(parent ADR-096); mutation 100 and Qodana on a `v*` tag. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
 Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
@@ -639,7 +639,9 @@ rules of `qpanel-db-setup/redis/bootstrap-acl.sh`.
 A change here reaches a consumer only as a published version: bump `version`, update `CHANGELOG.md`, merge into `main`, push
 `main`, then push the tag `v<version>`. `.github/workflows/release.yml` publishes it (parent ADR-027):
 
-1. **gates**: `gates.yml`, called as a workflow, on the self-hosted runners;
+1. **gates**: `gates.yml`, called as a workflow, on the self-hosted runners. It runs no test (parent ADR-096): it fails unless
+   the tagged tree is the head of a pull request merged into `main` whose `gates` check passed, and Qodana reads the coverage
+   report that pull request run kept (90 days). Mutation testing runs here;
 2. **pack**, self-hosted: refuses a tag that is not `v<version of package.json>` or a commit that is not on `main`, builds the
    tarball, records its SHA-256 and uploads it as an artifact kept for one day;
 3. **publish**, on `ubuntu-24.04`, the only GitHub-hosted job: checks the SHA-256 and runs `npm publish` on the tarball with npm

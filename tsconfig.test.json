@@ -4,6 +4,8 @@
     "noEmit": true,
     "rootDir": ".",
     "allowImportingTsExtensions": true,
+    // The tests import scripts/*.mjs.
+    "allowJs": true,
     "types": ["node"]
   },
   "include": ["src/**/*.mts", "test/**/*.mts", "test/property/**/*.ts", "vitest*.mts"]
