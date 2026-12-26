@@ -353,6 +353,8 @@ export interface ServerTable {
   monthlyPriceCents: number | null
   /** One of `SERVER_RENEWAL_MONTHS`. */
   renewalMonths: number | null
+  /** The day it renews, `YYYY-MM-DD`: `renewalMonths` count from it. */
+  renewalDate: string | null
   /** The ISO image the server was installed from. */
   idIsoImage: string | null
   createdAt: Timestamp

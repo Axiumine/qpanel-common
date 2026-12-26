@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.23.0.
+
+### Added
+
+- `db/schema`: `ServerTable.renewalDate`, the day a server renews.
+
 ## [0.28.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.22.0.
