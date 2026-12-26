@@ -8,9 +8,17 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.26.0.
+
+### Added
+
+- `db/schema`: `RAID_KINDS`, `RAID_LEVELS`, their types, the table `serverRaidGroup` and `serverDisk.idRaidGroup`.
+
 ### Changed
 
-- No change to `dist/`: the coverage gate counts `scripts/coverage-audit.mjs`, which has tests of its own.
+- No change to `dist/` from this: the coverage gate counts `scripts/coverage-audit.mjs`, which has tests of its own.
 
 ## [0.32.0] - 2026-12-26
 
