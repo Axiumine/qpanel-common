@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.26.0.
+
+### Added
+
+- `db/schema`: `RAID_KINDS`, `RAID_LEVELS`, their types, the table `serverRaidGroup` and `serverDisk.idRaidGroup`.
+
 ## [0.31.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.25.0.
