@@ -84,6 +84,7 @@ const PUBLIC_API: Record<string, string[]> = {
   './db/emailChange': ['EMAIL_CHANGE_TTL_SECONDS', 'deleteEmailChangeToken', 'issueEmailChangeToken', 'readEmailChangeToken'],
   './db/schema': [
     'ADMIN_ID',
+    'CURRENCIES',
     'DATABASE_SCHEMA',
     'DB_ENGINES',
     'DB_TOPOLOGIES',
