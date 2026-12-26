@@ -91,6 +91,7 @@ describe('the Database type', () => {
       | 'service'
       | 'datacenter'
       | 'datacenterMapView'
+      | 'datacenterProvider'
       | 'server'
       | 'serverDisk'
       | 'isoImage'
@@ -130,6 +131,7 @@ describe('the Database type', () => {
         | 'ssh_identity.private_key'
         | 'ssh_identity.passphrase'
         | 'ssh_identity.pin'
+        | 'datacenter_provider.password'
       ciphertext: Buffer
       iv: Buffer
       authTag: Buffer
@@ -252,6 +254,20 @@ describe('the Database type', () => {
     }>()
     expectTypeOf<Selectable<Database['service']>['idServer']>().toEqualTypeOf<string | null>()
     expectTypeOf<Selectable<Database['service']>['host']>().toEqualTypeOf<string | null>()
+  })
+
+  it('requires only the name of a datacenter provider, keeps its password by id, and a datacenter names one or none', () => {
+    expectTypeOf<Flat<Insertable<Database['datacenterProvider']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      name: string
+      websiteUrl?: string | null
+      username?: string | null
+      idSecret?: string | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Selectable<Database['datacenter']>['idDatacenterProvider']>().toEqualTypeOf<string | null>()
+    expectTypeOf<Selectable<Database['datacenter']>>().not.toHaveProperty('provider')
   })
 
   it('gives a server one SSH address, whose port and knock sequences have defaults', () => {

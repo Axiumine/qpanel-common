@@ -265,10 +265,23 @@ export interface ServiceTable {
   updatedAt: Timestamp
 }
 
+/** A provider of datacenters, of the list kept in the settings. Its name is unique ignoring case (`citext`). */
+export interface DatacenterProviderTable {
+  id: Id
+  name: string
+  websiteUrl: string | null
+  username: string | null
+  /** The password: a `secret` row of this provider alone, deleted with it. `null` when it has none. */
+  idSecret: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 export interface DatacenterTable {
   id: Id
   name: string
-  provider: string | null
+  /** The provider of the list kept in the settings, or `null`. */
+  idDatacenterProvider: string | null
   region: string | null
   /** The name OpenStreetMap gives the place, set with `latitude` and `longitude` or not at all. A datacenter has `region` or this. */
   geoRegion: string | null
@@ -592,6 +605,7 @@ export interface Database {
   service: ServiceTable
   datacenter: DatacenterTable
   datacenterMapView: DatacenterMapViewTable
+  datacenterProvider: DatacenterProviderTable
   server: ServerTable
   serverDisk: ServerDiskTable
   isoImage: IsoImageTable

@@ -341,7 +341,8 @@ describe('encryptSecret', () => {
         'service_credential.secret',
         'ssh_identity.private_key',
         'ssh_identity.passphrase',
-        'ssh_identity.pin'
+        'ssh_identity.pin',
+        'datacenter_provider.password'
       ])
     })
 

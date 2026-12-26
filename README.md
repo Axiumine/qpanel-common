@@ -572,7 +572,8 @@ const { wrappedDek, keyVersion } = rewrapSecret(ring, { id, purpose: 'db_account
 
 - `id` is the `secret` row's UUID in canonical lowercase form. `plaintext` is a non-empty well-formed string of at most 65536
   UTF-8 bytes. `purpose` is one of `SECRET_PURPOSES`: `db_account.password`, `app_database_user.password`, `ssh_user.password`,
-  `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase`, `ssh_key.pin`.
+  `ssh_user.otp`, `ssh_key.private_key`, `ssh_key.passphrase`, `ssh_key.pin`, `service_credential.secret`,
+  `ssh_identity.private_key`, `ssh_identity.passphrase`, `ssh_identity.pin`, `datacenter_provider.password`.
 - AES-256-GCM, a fresh 256-bit data key and a random 96-bit IV per value. The data key is wrapped by the master key named by
   `ring.current` and stored as `iv ‖ ciphertext ‖ tag` (60 bytes). The AAD of both layers binds the row id, the purpose and
   (for the data key) the key version, so a ciphertext copied into another row fails to decrypt. The format is documented in the header
