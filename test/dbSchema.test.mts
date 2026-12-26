@@ -90,6 +90,7 @@ describe('the Database type', () => {
       | 'subdomain'
       | 'service'
       | 'datacenter'
+      | 'datacenterDetailMapView'
       | 'datacenterMapView'
       | 'datacenterProvider'
       | 'server'

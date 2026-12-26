@@ -309,6 +309,18 @@ export interface DatacenterMapViewTable {
   updatedAt: Timestamp
 }
 
+/** Where the map of one datacenter was last left, on its page: one row per datacenter at most. */
+export interface DatacenterDetailMapViewTable {
+  /** The datacenter, and the primary key. */
+  idDatacenter: string
+  latitude: number
+  longitude: number
+  /** The zoom level of the map, 0 to 19. */
+  zoom: number
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 /** A machine in a datacenter that services run on. */
 export interface ServerTable {
   id: Id
@@ -609,6 +621,7 @@ export interface Database {
   subdomain: SubdomainTable
   service: ServiceTable
   datacenter: DatacenterTable
+  datacenterDetailMapView: DatacenterDetailMapViewTable
   datacenterMapView: DatacenterMapViewTable
   datacenterProvider: DatacenterProviderTable
   server: ServerTable
