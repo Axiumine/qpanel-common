@@ -8,6 +8,20 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.18.0.
+
+### Added
+
+- `SECRET_PURPOSES`: `datacenter_provider.password`.
+- `db/schema`: the table `datacenterProvider`; `datacenter` gains `idDatacenterProvider`.
+
+### Removed
+
+- **Breaking**: `db/schema`: `datacenter` has no `provider`: a datacenter names a row of `datacenterProvider`, as in the
+  `qpanel-db-setup` migration `datacenter-providers`.
+
 ## [0.23.0] - 2026-12-24
 
 Needs `qpanel-db-setup` 0.17.0.
