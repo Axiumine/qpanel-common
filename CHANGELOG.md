@@ -8,6 +8,15 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.19.0.
+
+### Added
+
+- `db/schema`: `datacenterProvider` gains `logoMime`, `logoBytes` and `color`, as in the `qpanel-db-setup` migration
+  `datacenter-provider-logo-color`.
+
 ## [0.24.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.18.0.
