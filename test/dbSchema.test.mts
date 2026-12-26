@@ -99,6 +99,7 @@ describe('the Database type', () => {
       | 'isoImage'
       | 'gpu'
       | 'serverGpu'
+      | 'serverReverseDns'
       | 'dbInstance'
       | 'dbInstanceNode'
       | 'dbInstanceNodeAddress'
@@ -273,6 +274,17 @@ describe('the Database type', () => {
       idGpu: string
       position: number
       quantity: number
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
+  it('requires the server, the address and the name of a reverse DNS', () => {
+    expectTypeOf<Flat<Insertable<Database['serverReverseDns']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idServer: string
+      address: string
+      name: string
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()

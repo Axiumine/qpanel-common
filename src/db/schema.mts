@@ -402,6 +402,17 @@ export interface ServerGpuTable {
   updatedAt: Timestamp
 }
 
+/** The reverse DNS name of a public address of a server: one row per address at most, none for an address without one. */
+export interface ServerReverseDnsTable {
+  id: Id
+  idServer: string
+  /** One of the server's public addresses, a public IPv6 with its prefix length if it has one. */
+  address: string
+  name: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 /** Where a server's SSH daemon answers: one row per server at most (ADR-039). */
 export interface SshAccessTable {
   idServer: string
@@ -661,6 +672,7 @@ export interface Database {
   isoImage: IsoImageTable
   gpu: GpuTable
   serverGpu: ServerGpuTable
+  serverReverseDns: ServerReverseDnsTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable
   sshLogin: SshLoginTable

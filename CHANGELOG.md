@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.24.0.
+
+### Added
+
+- `db/schema`: the table `serverReverseDns`, the reverse DNS name of a server's public address.
+
 ## [0.29.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.23.0.
