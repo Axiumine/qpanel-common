@@ -86,6 +86,7 @@ describe('the Database type', () => {
       | 'registrar'
       | 'client'
       | 'clientNote'
+      | 'pageNote'
       | 'domain'
       | 'subdomain'
       | 'service'

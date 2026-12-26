@@ -201,6 +201,16 @@ export interface ClientNoteTable {
   updatedAt: Timestamp
 }
 
+/** The note the admin keeps on a page of the panel: one per page at most. */
+export interface PageNoteTable {
+  /** The page's path, starting with `/`, and the primary key. */
+  page: string
+  /** Never empty: an emptied note is deleted. */
+  body: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 export interface DomainTable {
   id: Id
   /** The A-label, lower case (`citext`). */
@@ -617,6 +627,7 @@ export interface Database {
   registrar: RegistrarTable
   client: ClientTable
   clientNote: ClientNoteTable
+  pageNote: PageNoteTable
   domain: DomainTable
   subdomain: SubdomainTable
   service: ServiceTable
