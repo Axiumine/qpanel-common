@@ -69,6 +69,7 @@ const TABLES: Record<keyof Database, string> = {
   registrar: 'registrar',
   client: 'client',
   clientNote: 'client_note',
+  pageNote: 'page_note',
   domain: 'domain',
   subdomain: 'subdomain',
   service: 'service',

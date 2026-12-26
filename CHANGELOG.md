@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.21.0.
+
+### Added
+
+- `db/schema`: the table `pageNote`, the note of one page of the panel.
+
 ## [0.26.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.20.0.
