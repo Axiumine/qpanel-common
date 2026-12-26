@@ -82,6 +82,7 @@ const TABLES: Record<keyof Database, string> = {
   isoImage: 'iso_image',
   gpu: 'gpu',
   serverGpu: 'server_gpu',
+  serverReverseDns: 'server_reverse_dns',
   dbInstance: 'db_instance',
   dbInstanceNode: 'db_instance_node',
   dbInstanceNodeAddress: 'db_instance_node_address',
