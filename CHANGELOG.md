@@ -8,6 +8,10 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+### Changed
+
+- No change to `dist/`: the coverage gate counts `scripts/coverage-audit.mjs`, which has tests of its own.
+
 ## [0.32.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.27.0.

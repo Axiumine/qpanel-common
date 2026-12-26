@@ -18,7 +18,8 @@ export default defineConfig({
       // scripts/coverage-audit.mjs, which `yarn test:cov` runs right after vitest, proves the list is complete.
       //
       // Do not add `all` or `extension` here: vitest 4 removed both from CoverageOptions and nothing reads them.
-      include: ['src/**/*.mts'],
+      // scripts/ is what runs around the gates (the coverage audit): handwritten, so counted (parent ADR-094).
+      include: ['src/**/*.mts', 'scripts/**/*.mjs'],
       reporter: ['text', 'text-summary', 'html', 'lcov'],
       thresholds: { 100: true }
     }
