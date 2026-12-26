@@ -26,10 +26,14 @@ export interface ServerAddresses {
 /**
  * The address a node is reached at when none is written for it: the first of the server's private IPv4, public IPv4, private
  * IPv6, public IPv6 and floating addresses, in that order, or `null` for a server with none. A database is reached over the
- * private network where there is one, and a floating address comes last: it moves between servers, and a node does not.
+ * private network where there is one, and a floating address comes last: it moves between servers, and a node does not. An
+ * entry with a prefix length (`2001:db8::/64`, which a public IPv6 may carry) is a network: nothing connects to it.
  */
 export function defaultServerAddress(server: ServerAddresses): string | null {
   const { privateIpv4, publicIpv4, privateIpv6, publicIpv6, floatingIps } = server
 
-  return [...privateIpv4, ...publicIpv4, ...privateIpv6, ...publicIpv6, ...floatingIps][0] ?? null
+  return (
+    [...privateIpv4, ...publicIpv4, ...privateIpv6, ...publicIpv6, ...floatingIps].find((address) => !address.includes('/')) ??
+    null
+  )
 }

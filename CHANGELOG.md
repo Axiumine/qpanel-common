@@ -8,6 +8,15 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.22.0.
+
+### Changed
+
+- `connection/defaults`: `defaultServerAddress` passes over an address with a prefix length, such as `2001:db8::/64`, which a
+  server's public IPv6 may now be.
+
 ## [0.27.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.21.0.
