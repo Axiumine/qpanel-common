@@ -258,6 +258,24 @@ describe('the Database type', () => {
     expectTypeOf<Selectable<Database['service']>['host']>().toEqualTypeOf<string | null>()
   })
 
+  it('requires only the name of a GPU model, and counts the GPUs of each model in a server', () => {
+    expectTypeOf<Flat<Insertable<Database['gpu']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      name: string
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Flat<Insertable<Database['serverGpu']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idServer: string
+      idGpu: string
+      position: number
+      quantity: number
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
   it('requires only the name of a datacenter provider, keeps its password by id, and a datacenter names one or none', () => {
     expectTypeOf<Flat<Insertable<Database['datacenterProvider']>>>().toEqualTypeOf<{
       id?: string | undefined

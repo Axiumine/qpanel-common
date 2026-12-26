@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.23.0.
+
+### Added
+
+- `db/schema`: the tables `gpu`, the GPU models, and `serverGpu`, the models a server has and how many of each.
+
 ## [0.28.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.22.0.

@@ -381,6 +381,27 @@ export interface IsoImageTable {
   updatedAt: Timestamp
 }
 
+/** A GPU model of the list kept in the settings. Its name is unique ignoring case (`citext`). */
+export interface GpuTable {
+  id: Id
+  name: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** The GPUs of one model in a server, one row per model at most, listed in the order of `position` (from 0). */
+export interface ServerGpuTable {
+  id: Id
+  idServer: string
+  /** A model a server has cannot be deleted. */
+  idGpu: string
+  position: number
+  /** How many of the model the server has, more than zero. */
+  quantity: number
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
 /** Where a server's SSH daemon answers: one row per server at most (ADR-039). */
 export interface SshAccessTable {
   idServer: string
@@ -638,6 +659,8 @@ export interface Database {
   server: ServerTable
   serverDisk: ServerDiskTable
   isoImage: IsoImageTable
+  gpu: GpuTable
+  serverGpu: ServerGpuTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable
   sshLogin: SshLoginTable
