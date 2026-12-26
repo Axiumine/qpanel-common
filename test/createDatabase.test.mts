@@ -73,6 +73,7 @@ const TABLES: Record<keyof Database, string> = {
   subdomain: 'subdomain',
   service: 'service',
   datacenter: 'datacenter',
+  datacenterDetailMapView: 'datacenter_detail_map_view',
   datacenterMapView: 'datacenter_map_view',
   datacenterProvider: 'datacenter_provider',
   server: 'server',

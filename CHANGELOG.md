@@ -8,6 +8,14 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-26
+
+Needs `qpanel-db-setup` 0.20.0.
+
+### Added
+
+- `db/schema`: the table `datacenterDetailMapView`, the view the map of one datacenter was left at.
+
 ## [0.25.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.19.0.
