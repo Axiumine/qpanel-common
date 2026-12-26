@@ -52,6 +52,9 @@ describe('the enums of the database', () => {
 
   it('lists the disk technologies in the order of the qpanel.disk_technology enum', () => {
     expect(DISK_TECHNOLOGIES).toEqual(['hdd', 'sata', 'nvme'])
+  })
+
+  it('lists the currencies in the order of the qpanel.currency enum', () => {
     expect(CURRENCIES).toEqual(['eur', 'usd', 'gbp', 'chf'])
   })
 
