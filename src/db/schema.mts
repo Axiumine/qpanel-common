@@ -544,7 +544,7 @@ export interface DomainReminderTable {
 }
 
 /** An account of a server's operating system (ADR-110), a list apart from its SSH users. */
-export interface SystemUserTable {
+export interface ServerSystemUserTable {
   id: Id
   idServer: string
   /** Unique within its server, case included. */
@@ -723,7 +723,7 @@ export interface Database {
   serverReverseDns: ServerReverseDnsTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable
-  systemUser: SystemUserTable
+  serverSystemUser: ServerSystemUserTable
   sshLogin: SshLoginTable
   sshKey: SshKeyTable
   sshAddress: SshAddressTable

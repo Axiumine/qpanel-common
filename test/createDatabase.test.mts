@@ -93,7 +93,7 @@ const TABLES: Record<keyof Database, string> = {
   subdomainAppDatabase: 'subdomain_app_database',
   sshAccess: 'ssh_access',
   sshUser: 'ssh_user',
-  systemUser: 'system_user',
+  serverSystemUser: 'server_system_user',
   sshLogin: 'ssh_login',
   sshKey: 'ssh_key',
   sshAddress: 'ssh_address',

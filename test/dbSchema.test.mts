@@ -123,7 +123,7 @@ describe('the Database type', () => {
       | 'subdomainAppDatabase'
       | 'sshAccess'
       | 'sshUser'
-      | 'systemUser'
+      | 'serverSystemUser'
       | 'sshLogin'
       | 'sshKey'
       | 'sshAddress'
@@ -352,7 +352,7 @@ describe('the Database type', () => {
   })
 
   it('requires the server and the name of a system user, its shell, note and password being optional', () => {
-    expectTypeOf<Flat<Insertable<Database['systemUser']>>>().toEqualTypeOf<{
+    expectTypeOf<Flat<Insertable<Database['serverSystemUser']>>>().toEqualTypeOf<{
       id?: string | undefined
       idServer: string
       username: string

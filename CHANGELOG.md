@@ -14,7 +14,7 @@ Needs `qpanel-db-setup` 0.31.0.
 
 ### Added
 
-- `db/schema`: `systemUser` (`SystemUserTable`), the accounts of a server's operating system.
+- `db/schema`: `serverSystemUser` (`ServerSystemUserTable`), the accounts of a server's operating system.
 - `encryption/secretCipher`: the secret purpose `system_user.password`.
 
 ### Removed
