@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { POSTGRES_ATTRIBUTES } from '../../src/catalogues/roles.mts'
@@ -83,7 +83,7 @@ const SQL_LITERAL = {
 describe('PostgreSQL outputs, fuzzed', () => {
   it('URI, JDBC URL, DSN and pool snippet carry the user, password and database unchanged', async () => {
     await fc.assert(
-      fc.asyncProperty(user, password, database, async (username, secret, name) => {
+      fc.property(user, password, database, async (username, secret, name) => {
         const input = connectionInput('postgres', { user: { username }, password: secret, database: name })
         const uri = parseUri(text(input, 'postgres.uri'))
         const jdbc = new URL(text(input, 'postgres.jdbc').slice('jdbc:'.length))
@@ -109,8 +109,8 @@ describe('PostgreSQL outputs, fuzzed', () => {
     )
   })
 
-  it('psql gets the values as arguments, and a database name never overrides the host or the port', () => {
-    fc.assert(
+  it('psql gets the values as arguments, and a database name never overrides the host or the port', async () => {
+    await fc.assert(
       fc.property(user, password, fc.oneof(database, fc.constantFrom('host=evil', 'postgresql://evil/x')), (u, p, name) => {
         const input = connectionInput('postgres', { user: { username: u }, password: p, database: name })
         const call = shellCall(text(input, 'postgres.psql'), 'psql')
@@ -137,8 +137,8 @@ describe('PostgreSQL outputs, fuzzed', () => {
     )
   })
 
-  it('the create script is exactly its statements, each naming the values it was given', () => {
-    fc.assert(
+  it('the create script is exactly its statements, each naming the values it was given', async () => {
+    await fc.assert(
       fc.property(user, password, database, hostileText(1), (username, secret, name, role) => {
         // A role spelled like a role attribute is not a membership.
         fc.pre(!(POSTGRES_ATTRIBUTES as readonly string[]).includes(role))
@@ -171,7 +171,7 @@ describe('PostgreSQL outputs, fuzzed', () => {
 describe('MySQL outputs, fuzzed', () => {
   it('URI, command, env block and snippet carry the user, password and database unchanged', async () => {
     await fc.assert(
-      fc.asyncProperty(user, password, database, async (username, secret, name) => {
+      fc.property(user, password, database, async (username, secret, name) => {
         const input = connectionInput('mysql', { user: { username }, password: secret, database: name })
         const uri = parseUri(text(input, 'mysql.uri'))
 
@@ -200,8 +200,8 @@ describe('MySQL outputs, fuzzed', () => {
     )
   })
 
-  it('the create script is exactly its statements under either sql_mode', () => {
-    fc.assert(
+  it('the create script is exactly its statements under either sql_mode', async () => {
+    await fc.assert(
       fc.property(user, password, hostileText(1), fc.boolean(), (username, secret, hostPattern, noBackslashEscapes) => {
         const dialect = noBackslashEscapes ? 'mysql-no-backslash-escapes' : 'mysql'
         const literal = SQL_LITERAL[dialect]
@@ -226,7 +226,7 @@ describe('MySQL outputs, fuzzed', () => {
 describe('MongoDB outputs, fuzzed', () => {
   it('URI, command, env block and snippets carry the user, password and database unchanged', async () => {
     await fc.assert(
-      fc.asyncProperty(user, password, database, async (username, secret, name) => {
+      fc.property(user, password, database, async (username, secret, name) => {
         const input = connectionInput('mongodb', { user: { username }, password: secret, database: name })
         const raw = text(input, 'mongodb.uri')
         const uri = parseUri(raw)
@@ -248,7 +248,7 @@ describe('MongoDB outputs, fuzzed', () => {
 
   it('the create script calls createUser once, with every role entry accounted for and nothing else run', async () => {
     await fc.assert(
-      fc.asyncProperty(user, password, database, fc.array(hostileText(1), { maxLength: 4 }), async (u, p, name, roles) => {
+      fc.property(user, password, database, fc.array(hostileText(1), { maxLength: 4 }), async (u, p, name, roles) => {
         const input = connectionInput('mongodb', { user: { username: u, roles }, password: p, database: name })
         const [first = '', ...rest] = text(input, 'mongodb.create').split('\n')
         const used: string[] = []
@@ -282,7 +282,7 @@ describe('MongoDB outputs, fuzzed', () => {
 describe('Redis outputs, fuzzed', () => {
   it('URI, command and snippet carry the user and password unchanged', async () => {
     await fc.assert(
-      fc.asyncProperty(user, password, async (username, secret) => {
+      fc.property(user, password, async (username, secret) => {
         const input = connectionInput('redis', { user: { username }, password: secret, database: null })
         const uri = parseUri(text(input, 'redis.uri'))
         const args = shellCall(text(input, 'redis.cli'), 'redis-cli').args
@@ -298,10 +298,10 @@ describe('Redis outputs, fuzzed', () => {
     )
   })
 
-  it('ACL SETUSER is one command with the exact user, password and key prefix, or is not written at all', () => {
+  it('ACL SETUSER is one command with the exact user, password and key prefix, or is not written at all', async () => {
     const rule = hostileText(1).filter((value) => value.trim() !== '' && !/[\r\n]/.test(value))
 
-    fc.assert(
+    await fc.assert(
       fc.property(user, password, database, fc.array(rule, { maxLength: 3 }), (username, secret, prefix, roles) => {
         fc.pre(!/^[0-9]+$/.test(prefix))
 
@@ -329,8 +329,8 @@ describe('Redis outputs, fuzzed', () => {
 })
 
 describe('any connection input, fuzzed', () => {
-  it('an output not marked secret does not depend on the password, and masking keeps the same ids', () => {
-    fc.assert(
+  it('an output not marked secret does not depend on the password, and masking keeps the same ids', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...DB_ENGINES),
         fc.constantFrom(...DB_TOPOLOGIES),
@@ -350,10 +350,10 @@ describe('any connection input, fuzzed', () => {
   })
 
   // A generated command is pasted into a terminal, where an escape sequence acts: no field may carry a control character.
-  it('refuses a control character put anywhere in any text field, for every engine', () => {
+  it('refuses a control character put anywhere in any text field, for every engine', async () => {
     const field = fc.constantFrom('username', 'password', 'database', 'role', 'hostPattern', 'authDatabase', 'replicaSetName')
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...DB_ENGINES),
         field,
@@ -380,10 +380,10 @@ describe('any connection input, fuzzed', () => {
     )
   })
 
-  it('builds, or refuses with ConnectionInputError and nothing else, for any text, host, port and position', () => {
+  it('builds, or refuses with ConnectionInputError and nothing else, for any text, host, port and position', async () => {
     const any = fc.oneof(fc.string({ unit: 'binary', maxLength: 8 }), fc.constantFrom('', 'shop', '::1', '[::1]', 'a.test'))
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...DB_ENGINES),
         fc.record({ username: any, password: any, database: any, role: any, host: any }),
@@ -430,8 +430,8 @@ describe('SSH outputs, fuzzed', () => {
     return value.replaceAll('%%', '%')
   }
 
-  it('ssh receives the user, host and key files it was given, on the command line and in the config block', () => {
-    fc.assert(
+  it('ssh receives the user, host and key files it was given, on the command line and in the config block', async () => {
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^[A-Za-z0-9_][A-Za-z0-9_.@\\$-]{0,20}$/),
         fc.array(keyLocation, { minLength: 1, maxLength: 3 }),
@@ -478,14 +478,14 @@ describe('SSH outputs, fuzzed', () => {
     )
   })
 
-  it('a user name or host that is accepted holds nothing a shell or a config line would split on', () => {
+  it('a user name or host that is accepted holds nothing a shell or a config line would split on', async () => {
     // Half of them plain, so that accepted inputs turn up as often as refused ones.
     const near = fc.oneof(
       fc.stringMatching(/^[a-z0-9]{1,8}$/),
       fc.string({ unit: fc.constantFrom(...'ab1._-:[]@\\$ ;\n\'"`()|&#='), minLength: 1, maxLength: 10 })
     )
 
-    fc.assert(
+    await fc.assert(
       fc.property(near, near, (username, host) => {
         let outputs
 

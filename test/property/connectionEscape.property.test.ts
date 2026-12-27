@@ -1,6 +1,6 @@
 import { parseEnv } from 'node:util'
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -51,8 +51,8 @@ function staysInside(word: string, dialect: SqlDialect): void {
 }
 
 describe('escapers, fuzzed', () => {
-  it('shellQuote: bash receives every value back as exactly one argument', () => {
-    fc.assert(
+  it('shellQuote: bash receives every value back as exactly one argument', async () => {
+    await fc.assert(
       fc.property(fc.array(hostileText(), { minLength: 1, maxLength: 20 }), (values) => {
         expect(shellCall(`prog ${values.map(shellQuote).join(' ')}`, 'prog').args).toEqual(values)
       }),
@@ -60,8 +60,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('envAssignment: a shell and dotenv read each written value back, and no value defines another variable', () => {
-    fc.assert(
+  it('envAssignment: a shell and dotenv read each written value back, and no value defines another variable', async () => {
+    await fc.assert(
       fc.property(fc.array(hostileText(), { minLength: 1, maxLength: 8 }), (values) => {
         const names = values.map((_value, index) => `V${String(index)}`)
         const block = values.map((value, index) => envAssignment(`V${String(index)}`, value)).join('\n')
@@ -76,8 +76,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('uriComponent: only unreserved characters and escapes come out, and they decode to the value', () => {
-    fc.assert(
+  it('uriComponent: only unreserved characters and escapes come out, and they decode to the value', async () => {
+    await fc.assert(
       fc.property(hostileText(), (value) => {
         const encoded = uriComponent(value)
 
@@ -87,8 +87,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('jsString: the JavaScript engine evaluates any string back, from a literal that stays on one line', () => {
-    fc.assert(
+  it('jsString: the JavaScript engine evaluates any string back, from a literal that stays on one line', async () => {
+    await fc.assert(
       fc.property(fc.oneof(hostileText(), fc.string({ unit: 'binary' })), (value) => {
         const literal = jsString(value)
 
@@ -98,8 +98,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('pgLiteral: the value reads back whatever standard_conforming_strings is, inside one statement', () => {
-    fc.assert(
+  it('pgLiteral: the value reads back whatever standard_conforming_strings is, inside one statement', async () => {
+    await fc.assert(
       fc.property(hostileText(), (value) => {
         const literal = pgLiteral(value)
 
@@ -111,8 +111,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('mysqlLiteral: the value reads back under the sql_mode it was written for, inside one statement', () => {
-    fc.assert(
+  it('mysqlLiteral: the value reads back under the sql_mode it was written for, inside one statement', async () => {
+    await fc.assert(
       fc.property(hostileText(), fc.boolean(), (value, noBackslashEscapes) => {
         const dialect = noBackslashEscapes ? 'mysql-no-backslash-escapes' : 'mysql'
         const literal = mysqlLiteral(value, noBackslashEscapes)
@@ -123,8 +123,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('pgIdentifier and mysqlIdentifier: the name reads back, inside one statement', () => {
-    fc.assert(
+  it('pgIdentifier and mysqlIdentifier: the name reads back, inside one statement', async () => {
+    await fc.assert(
       fc.property(hostileText(1), (value) => {
         expect(decodeSqlIdentifier(pgIdentifier(value))).toBe(value)
         expect(decodeSqlIdentifier(mysqlIdentifier(value))).toBe(value)
@@ -134,8 +134,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('mysqlGrantDatabase: without partial_revokes the pattern matches the named database and no other', () => {
-    fc.assert(
+  it('mysqlGrantDatabase: without partial_revokes the pattern matches the named database and no other', async () => {
+    await fc.assert(
       fc.property(hostileText(1), (value) => {
         expect(literalOfPattern(decodeSqlIdentifier(mysqlGrantDatabase(value, false)), '_%')).toBe(value)
         expect(decodeSqlIdentifier(mysqlGrantDatabase(value, true))).toBe(value)
@@ -143,8 +143,8 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('dsnValue: libpq reads the value back and the next keyword stays a keyword', () => {
-    fc.assert(
+  it('dsnValue: libpq reads the value back and the next keyword stays a keyword', async () => {
+    await fc.assert(
       fc.property(hostileText(), (value) => {
         expect(parseConninfo(`password=${dsnValue(value)} sslmode=require`)).toEqual([
           ['password', value],
@@ -154,16 +154,16 @@ describe('escapers, fuzzed', () => {
     )
   })
 
-  it('redisToken: redis-cli splits a line back into exactly the words it was made of', () => {
-    fc.assert(
+  it('redisToken: redis-cli splits a line back into exactly the words it was made of', async () => {
+    await fc.assert(
       fc.property(fc.array(hostileText(), { minLength: 1, maxLength: 8 }), (words) => {
         expect(splitRedisArguments(words.map(redisToken).join(' '))).toEqual(words)
       })
     )
   })
 
-  it('redisGlobLiteral: the key pattern holds no wildcard and stands for the value', () => {
-    fc.assert(
+  it('redisGlobLiteral: the key pattern holds no wildcard and stands for the value', async () => {
+    await fc.assert(
       fc.property(hostileText(), (value) => {
         expect(literalOfPattern(redisGlobLiteral(value), '*?[')).toBe(value)
       })
