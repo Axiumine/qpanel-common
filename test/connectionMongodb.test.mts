@@ -293,7 +293,7 @@ describe('MongoDB outputs: the authentication database', () => {
 
     expect(outputById(outputs, 'mongodb.uri').text).toContain('/shop?authSource=admin')
     expect(script.split('\n')[0]).toBe('use admin')
-    expect(script).toContain("{ role: 'readWrite', db: 'shop' }")
+    expect(script).toContain('{ role: "readWrite", db: "shop" }')
   })
 
   it('ignores a param that is not text or is empty', () => {
