@@ -344,9 +344,9 @@ describe('the Database type', () => {
       id?: string | undefined
       idServer: string
       username: string
-      shell?: string | null | undefined
-      notes?: string | null | undefined
-      idPasswordSecret?: string | null | undefined
+      shell?: string | null
+      notes?: string | null
+      idPasswordSecret?: string | null
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()
