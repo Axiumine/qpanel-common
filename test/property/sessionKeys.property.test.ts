@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import { constantTimeEquals, hashSessionToken, sha256Hex } from '../../src/session/digest.mts'
@@ -28,7 +28,7 @@ const prefix = fc
 describe('digests, fuzzed', () => {
   it('sha256Hex is the SHA-256 that Web Crypto computes, as 64 lower-case hex digits', async () => {
     await fc.assert(
-      fc.asyncProperty(text, async (value) => {
+      fc.property(text, async (value) => {
         const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
 
         expect(sha256Hex(value)).toBe(Buffer.from(digest).toString('hex'))
@@ -37,14 +37,14 @@ describe('digests, fuzzed', () => {
     )
   })
 
-  it('constantTimeEquals agrees with ===', () => {
+  it('constantTimeEquals agrees with ===', async () => {
     // A tiny alphabet, so that equal pairs and near misses both turn up.
     const near = fc.string({
       unit: fc.constantFrom('a', 'A', 'é', 'e\u0301', ' ', '\0', '\ud800', '\udfff', '\ufffd', '😀'),
       maxLength: 3
     })
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(near, text), fc.oneof(near, text), (a, b) => {
         expect(constantTimeEquals(a, b)).toBe(a === b)
         expect(constantTimeEquals(a, a)).toBe(true)
@@ -54,8 +54,8 @@ describe('digests, fuzzed', () => {
 })
 
 describe('the keyspace, fuzzed', () => {
-  it('a token key is the prefix, a fixed namespace and a digest: never the token, never a hash tag', () => {
-    fc.assert(
+  it('a token key is the prefix, a fixed namespace and a digest: never the token, never a hash tag', async () => {
+    await fc.assert(
       fc.property(prefix, token, text, (base, value, identity) => {
         const keys = createKeyspace(base, TEST_SIGNER)
         const built: [string, string][] = [
@@ -77,8 +77,8 @@ describe('the keyspace, fuzzed', () => {
     )
   })
 
-  it('two tokens never share a key', () => {
-    fc.assert(
+  it('two tokens never share a key', async () => {
+    await fc.assert(
       fc.property(token, token, (first, second) => {
         fc.pre(first !== second)
 
@@ -89,13 +89,13 @@ describe('the keyspace, fuzzed', () => {
     )
   })
 
-  it('an account or family id is refused, or is exactly one segment of its key', () => {
+  it('an account or family id is refused, or is exactly one segment of its key', async () => {
     const id = fc.oneof(
       text,
       fc.string({ unit: fc.constantFrom('a', '1', '_', '-', ':', '{', '}', '*', ' ', '\n'), maxLength: 70 })
     )
 
-    fc.assert(
+    await fc.assert(
       fc.property(id, (value) => {
         const keys = createKeyspace('qpanel_dev:', TEST_SIGNER)
 
@@ -119,12 +119,12 @@ describe('the keyspace, fuzzed', () => {
     )
   })
 
-  it('a prefix is refused, or stays inside one environment and its test namespace', () => {
+  it('a prefix is refused, or stays inside one environment and its test namespace', async () => {
     const near = fc
       .array(fc.constantFrom('qpanel_', 'dev', 'prod', 'staging', 'test', ':', 'a', '{', '}', '*', ' ', '\n'), { maxLength: 8 })
       .map((parts) => parts.join(''))
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           near,

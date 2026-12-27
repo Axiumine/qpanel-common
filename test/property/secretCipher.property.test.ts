@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -49,8 +49,8 @@ const sealed = fc.record({ key: bytes(32), version, binding, plaintext, draws })
 const FIELDS = ['ciphertext', 'iv', 'authTag', 'wrappedDek'] as const
 
 describe('secretCipher, fuzzed', () => {
-  it('any text comes back from its row, and the ciphertext is exactly as long as its UTF-8', () => {
-    fc.assert(
+  it('any text comes back from its row, and the ciphertext is exactly as long as its UTF-8', async () => {
+    await fc.assert(
       fc.property(sealed, ({ ring, binding: bound, row, plaintext: value }) => {
         expect(decryptSecret(ring, bound, row)).toBe(value)
         expect(row.ciphertext).toHaveLength(Buffer.byteLength(value))
@@ -58,8 +58,8 @@ describe('secretCipher, fuzzed', () => {
     )
   })
 
-  it('any change to any byte of any stored field is refused', () => {
-    fc.assert(
+  it('any change to any byte of any stored field is refused', async () => {
+    await fc.assert(
       fc.property(
         sealed,
         fc.constantFrom(...FIELDS),
@@ -77,8 +77,8 @@ describe('secretCipher, fuzzed', () => {
     )
   })
 
-  it('a field that is cut short or has a byte added is refused', () => {
-    fc.assert(
+  it('a field that is cut short or has a byte added is refused', async () => {
+    await fc.assert(
       fc.property(
         sealed,
         fc.constantFrom(...FIELDS),
@@ -93,8 +93,8 @@ describe('secretCipher, fuzzed', () => {
     )
   })
 
-  it('a row read for another id, purpose, key version or master key is refused', () => {
-    fc.assert(
+  it('a row read for another id, purpose, key version or master key is refused', async () => {
+    await fc.assert(
       fc.property(
         sealed,
         binding,
@@ -120,8 +120,8 @@ describe('secretCipher, fuzzed', () => {
     )
   })
 
-  it('a re-wrapped row opens with the new key alone and keeps its value fields', () => {
-    fc.assert(
+  it('a re-wrapped row opens with the new key alone and keeps its value fields', async () => {
+    await fc.assert(
       fc.property(sealed, bytes(32), bytes(12), ({ ring, key, binding: bound, row, plaintext: value }, newKey, iv) => {
         const next = ring.current + 1
         const rotating: MasterKeyRing = { current: next, keys: new Map([...ring.keys, [next, newKey]]) }
@@ -135,11 +135,11 @@ describe('secretCipher, fuzzed', () => {
     )
   })
 
-  it('takes text of 1 to the byte limit, whatever the width of its characters, and refuses more', () => {
+  it('takes text of 1 to the byte limit, whatever the width of its characters, and refuses more', async () => {
     const ring = ringOf(1, Buffer.alloc(32, 7))
     const bound = { id: '00000000-0000-4000-8000-000000000000', purpose: SECRET_PURPOSES[0] }
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom('a', 'é', '€', '😀'), fc.integer({ min: -8, max: 8 }), (character, around) => {
         const value = character.repeat(Math.floor(MAX_SECRET_PLAINTEXT_BYTES / Buffer.byteLength(character)) + around)
         const encrypt = (): EncryptedSecret => encryptSecret(ring, { ...bound, plaintext: value })
@@ -161,15 +161,15 @@ describe('the master key file, fuzzed', () => {
     })
     .chain((entries) => fc.constantFrom(...entries).map(([current]): MasterKeyRing => ({ current, keys: new Map(entries) })))
 
-  it('a serialised ring parses back to the same versions and keys', () => {
-    fc.assert(
+  it('a serialised ring parses back to the same versions and keys', async () => {
+    await fc.assert(
       fc.property(ring, (written) => {
         expect(parseMasterKeyRing(serializeMasterKeyRing(written))).toEqual(written)
       })
     )
   })
 
-  it('any text gives a usable ring or a MasterKeyError, never another error', () => {
+  it('any text gives a usable ring or a MasterKeyError, never another error', async () => {
     const key = fc.oneof(
       bytes(32).map((value) => value.toString('base64')),
       fc.base64String(),
@@ -182,7 +182,7 @@ describe('the master key file, fuzzed', () => {
       })
       .map((value) => JSON.stringify(value))
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(fc.string({ unit: 'binary' }), fc.json(), shaped), (text) => {
         let parsed: MasterKeyRing
 
@@ -200,8 +200,8 @@ describe('the master key file, fuzzed', () => {
     )
   })
 
-  it('refuses a damaged key without quoting any of it', () => {
-    fc.assert(
+  it('refuses a damaged key without quoting any of it', async () => {
+    await fc.assert(
       fc.property(bytes(32), fc.constantFrom(' ', '\n', '-', '_', '=', '!'), fc.nat({ max: 43 }), (value, junk, at) => {
         const good = value.toString('base64')
         const damaged = `${good.slice(0, at)}${junk}${good.slice(at)}`

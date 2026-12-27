@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -28,8 +28,8 @@ const strong = fc
   .map((parts) => parts.join(''))
 
 describe('normalizeEmail, fuzzed', () => {
-  it('answers null, or an address in normal form that normalising again leaves alone', () => {
-    fc.assert(
+  it('answers null, or an address in normal form that normalising again leaves alone', async () => {
+    await fc.assert(
       fc.property(nearEmail, (raw) => {
         const email = normalizeEmail(raw)
 
@@ -46,10 +46,10 @@ describe('normalizeEmail, fuzzed', () => {
     )
   })
 
-  it('reads an address the same whatever its case and the whitespace around it', () => {
+  it('reads an address the same whatever its case and the whitespace around it', async () => {
     const space = from(' \t\r\n', 0, 3)
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.emailAddress(), space, space, (address, before, after) => {
         fc.pre(address.length <= EMAIL_MAX_LENGTH)
 
@@ -60,10 +60,10 @@ describe('normalizeEmail, fuzzed', () => {
 })
 
 describe('checkPassword, fuzzed', () => {
-  it('never accepts a password bcrypt would cut, or one shorter than the minimum', () => {
+  it('never accepts a password bcrypt would cut, or one shorter than the minimum', async () => {
     const password = fc.string({ unit: fc.constantFrom('a', 'Z', '9', '!', 'é', '€', '😀', '\ud800'), maxLength: 80 })
 
-    fc.assert(
+    await fc.assert(
       fc.property(password, (value) => {
         // Node's byte count is the oracle: the service and the form must agree on every string, lone surrogates included.
         const long = Buffer.byteLength(value) > PASSWORD_MAX_BYTES
@@ -76,10 +76,10 @@ describe('checkPassword, fuzzed', () => {
     )
   })
 
-  it('answers any input with one of four fixed sentences or null, so nothing typed is ever echoed', () => {
+  it('answers any input with one of four fixed sentences or null, so nothing typed is ever echoed', async () => {
     const sentences = new Set<string>()
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(anyText, strong), nearEmail, (password, email) => {
         const verdict = checkPassword(password, email)
 
@@ -90,19 +90,19 @@ describe('checkPassword, fuzzed', () => {
     )
   })
 
-  it('accepts any strong password', () => {
-    fc.assert(
+  it('accepts any strong password', async () => {
+    await fc.assert(
       fc.property(strong, (password) => {
         expect(checkPassword(password, 'first.last@example.test')).toBeNull()
       })
     )
   })
 
-  it('refuses a strong password that holds the name of the address, in any case', () => {
+  it('refuses a strong password that holds the name of the address, in any case', async () => {
     // ASCII names: the normal form of an address is lower case.
     const name = from('uvwxyz', 4, 8)
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         strong,
         name,

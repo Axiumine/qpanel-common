@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -21,8 +21,8 @@ const redisKey = fc
   .map(([prefix, digest]) => `${prefix}${digest}`)
 
 describe('the session signature, fuzzed', () => {
-  it('opens what it signed, to the same fields, with the signer and with a verifier', () => {
-    fc.assert(
+  it('opens what it signed, to the same fields, with the signer and with a verifier', async () => {
+    await fc.assert(
       fc.property(redisKey, fields, (key, hash) => {
         const sealed = TEST_SIGNER.seal(key, hash)
 
@@ -32,8 +32,8 @@ describe('the session signature, fuzzed', () => {
     )
   })
 
-  it('signs the same fields in any order the same way', () => {
-    fc.assert(
+  it('signs the same fields in any order the same way', async () => {
+    await fc.assert(
       fc.property(redisKey, fields, (key, hash) => {
         const reversed = Object.fromEntries(Object.entries(hash).reverse())
 
@@ -44,8 +44,8 @@ describe('the session signature, fuzzed', () => {
     )
   })
 
-  it('refuses a hash with any one value changed', () => {
-    fc.assert(
+  it('refuses a hash with any one value changed', async () => {
+    await fc.assert(
       fc.property(redisKey, fields, text, (key, hash, other) => {
         const sealed = TEST_SIGNER.seal(key, hash)
 
@@ -58,8 +58,8 @@ describe('the session signature, fuzzed', () => {
     )
   })
 
-  it('refuses a hash with a field added, or one removed', () => {
-    fc.assert(
+  it('refuses a hash with a field added, or one removed', async () => {
+    await fc.assert(
       fc.property(redisKey, fields, fieldName, text, (key, hash, extra, value) => {
         fc.pre(!(extra in hash))
 
@@ -76,8 +76,8 @@ describe('the session signature, fuzzed', () => {
     )
   })
 
-  it('refuses a hash under any key but the one it was signed for', () => {
-    fc.assert(
+  it('refuses a hash under any key but the one it was signed for', async () => {
+    await fc.assert(
       fc.property(redisKey, redisKey, fields, (key, other, hash) => {
         fc.pre(key !== other)
 
@@ -86,16 +86,16 @@ describe('the session signature, fuzzed', () => {
     )
   })
 
-  it('refuses a hash signed with another key', () => {
-    fc.assert(
+  it('refuses a hash signed with another key', async () => {
+    await fc.assert(
       fc.property(redisKey, fields, (key, hash) => {
         expect(TEST_VERIFIER.open(key, OTHER_SIGNER.seal(key, hash))).toEqual({})
       })
     )
   })
 
-  it('refuses a hash whose signature is anything but the signature', () => {
-    fc.assert(
+  it('refuses a hash whose signature is anything but the signature', async () => {
+    await fc.assert(
       fc.property(redisKey, fields, text, (key, hash, guess) => {
         fc.pre(guess !== TEST_SIGNER.seal(key, hash)[SESSION_SIGNATURE_FIELD])
 
@@ -104,8 +104,8 @@ describe('the session signature, fuzzed', () => {
     )
   })
 
-  it('gives every seed of 32 bytes a public key of its own that reads what its signer writes and nothing of another signer', () => {
-    fc.assert(
+  it('gives every seed of 32 bytes a public key of its own that reads what its signer writes and nothing of another signer', async () => {
+    await fc.assert(
       fc.property(
         fc.uint8Array({ minLength: 32, maxLength: 32 }),
         fc.uint8Array({ minLength: 32, maxLength: 32 }),

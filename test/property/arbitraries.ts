@@ -1,4 +1,4 @@
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 /** What is syntax in some place a builder writes to: a shell, SQL, a URI, an env file, JavaScript, `redis-cli`, a glob. */
 const SYNTAX = [
