@@ -8,6 +8,16 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-27
+
+Needs `qpanel-db-setup` 0.30.0.
+
+### Changed
+
+- `connection/*`: a MongoDB connection string of an instance without TLS now says `tls=false`, where it left the option out.
+  This holds for every URI, and so for the snippets and environment variables built on it, and for the URI `mongosh` takes
+  for a lone IPv6 node. An instance with TLS is unchanged.
+
 ## [0.35.0] - 2026-12-27
 
 Needs `qpanel-db-setup` 0.30.0.
