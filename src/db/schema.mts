@@ -298,7 +298,7 @@ export interface DatacenterProviderTable {
   username: string | null
   /** The password: a `secret` row of this provider alone, deleted with it. `null` when it has none. */
   idSecret: string | null
-  /** `image/png`, `image/jpeg` or `image/webp`, set with `logoBytes` or not at all. At most 128 KB. */
+  /** `image/png`, `image/jpeg`, `image/webp` or `image/svg+xml`, set with `logoBytes` or not at all. At most 128 KB. */
   logoMime: string | null
   logoBytes: Buffer | null
   /** The colour of the provider's datacenters on the map, `#rrggbb` in lower case, or `null` for the map's own. */
@@ -406,7 +406,7 @@ export interface ServerDiskTable {
 export interface IsoImageTable {
   id: Id
   name: string
-  /** `image/png`, `image/jpeg` or `image/webp`, set with `imageBytes` or not at all. At most 128 KB. */
+  /** `image/png`, `image/jpeg`, `image/webp` or `image/svg+xml`, set with `imageBytes` or not at all. At most 128 KB. */
   imageMime: string | null
   imageBytes: Buffer | null
   createdAt: Timestamp
