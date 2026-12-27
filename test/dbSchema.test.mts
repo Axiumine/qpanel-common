@@ -339,11 +339,14 @@ describe('the Database type', () => {
     }>()
   })
 
-  it('requires the server and the name of an SSH user, and keeps nothing of how they log in', () => {
+  it('requires the server and the name of an SSH user, its account fields being optional', () => {
     expectTypeOf<Flat<Insertable<Database['sshUser']>>>().toEqualTypeOf<{
       id?: string | undefined
       idServer: string
       username: string
+      shell?: string | null | undefined
+      notes?: string | null | undefined
+      idPasswordSecret?: string | null | undefined
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()

@@ -8,6 +8,15 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-27
+
+Needs `qpanel-db-setup` 0.30.0.
+
+### Added
+
+- `db/schema`: `sshUser.shell`, `sshUser.notes` and `sshUser.idPasswordSecret`, the shell an SSH user's account runs, a note
+  on it and its own password, each optional.
+
 ## [0.34.0] - 2026-12-27
 
 Needs `qpanel-db-setup` 0.28.0.

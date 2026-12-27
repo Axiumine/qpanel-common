@@ -549,6 +549,11 @@ export interface SshUserTable {
   idServer: string
   /** Unique within its server, case included. */
   username: string
+  /** The shell the account runs, `/bin/bash`, or none recorded. */
+  shell: string | null
+  notes: string | null
+  /** The account's password (console, `su`, `sudo`). A way to log in keeps its own (`SshLoginTable`). */
+  idPasswordSecret: string | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
