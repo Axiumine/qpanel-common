@@ -8,6 +8,19 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-27
+
+Needs `qpanel-db-setup` 0.31.0.
+
+### Added
+
+- `db/schema`: `systemUser` (`SystemUserTable`), the accounts of a server's operating system.
+- `encryption/secretCipher`: the secret purpose `system_user.password`.
+
+### Removed
+
+- `db/schema`: `sshUser.shell`, `sshUser.notes` and `sshUser.idPasswordSecret`, added in 0.35.0.
+
 ## [0.35.1] - 2026-12-27
 
 Needs `qpanel-db-setup` 0.30.0.
