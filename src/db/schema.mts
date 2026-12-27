@@ -543,8 +543,8 @@ export interface DomainReminderTable {
   updatedAt: Timestamp
 }
 
-/** An account that logs in to a server over SSH. A server has any number of them. */
-export interface SshUserTable {
+/** An account of a server's operating system (ADR-110), a list apart from its SSH users. */
+export interface ServerSystemUserTable {
   id: Id
   idServer: string
   /** Unique within its server, case included. */
@@ -552,8 +552,17 @@ export interface SshUserTable {
   /** The shell the account runs, `/bin/bash`, or none recorded. */
   shell: string | null
   notes: string | null
-  /** The account's password (console, `su`, `sudo`). A way to log in keeps its own (`SshLoginTable`). */
   idPasswordSecret: string | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** An account that logs in to a server over SSH. A server has any number of them. */
+export interface SshUserTable {
+  id: Id
+  idServer: string
+  /** Unique within its server, case included. */
+  username: string
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -714,6 +723,7 @@ export interface Database {
   serverReverseDns: ServerReverseDnsTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable
+  serverSystemUser: ServerSystemUserTable
   sshLogin: SshLoginTable
   sshKey: SshKeyTable
   sshAddress: SshAddressTable

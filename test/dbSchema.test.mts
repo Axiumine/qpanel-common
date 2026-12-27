@@ -123,6 +123,7 @@ describe('the Database type', () => {
       | 'subdomainAppDatabase'
       | 'sshAccess'
       | 'sshUser'
+      | 'serverSystemUser'
       | 'sshLogin'
       | 'sshKey'
       | 'sshAddress'
@@ -151,6 +152,7 @@ describe('the Database type', () => {
         | 'ssh_identity.passphrase'
         | 'ssh_identity.pin'
         | 'datacenter_provider.password'
+        | 'system_user.password'
       ciphertext: Buffer
       iv: Buffer
       authTag: Buffer
@@ -339,8 +341,18 @@ describe('the Database type', () => {
     }>()
   })
 
-  it('requires the server and the name of an SSH user, its account fields being optional', () => {
+  it('requires the server and the name of an SSH user, and keeps nothing of how they log in', () => {
     expectTypeOf<Flat<Insertable<Database['sshUser']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idServer: string
+      username: string
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
+  it('requires the server and the name of a system user, its shell, note and password being optional', () => {
+    expectTypeOf<Flat<Insertable<Database['serverSystemUser']>>>().toEqualTypeOf<{
       id?: string | undefined
       idServer: string
       username: string
