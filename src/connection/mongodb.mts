@@ -23,7 +23,7 @@ const DATABASE_NOTE = "// MongoDB creates the database with the application's fi
 const DEFAULT_PORT = 27017
 
 /**
- * The database the user authenticates against. In order: the account's own (`db_account.auth_database`), the instance's
+ * The database the user authenticates against. In order: the user's own (`auth_database`), the instance's
  * default (`params.authSource`), the application database (a user is created in the database it is for), `admin`.
  */
 function authSource(r: ResolvedConnection): string {

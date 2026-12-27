@@ -209,6 +209,7 @@ describe('the Database type', () => {
       updatedAt?: Date | undefined
     }>()
     expectTypeOf<Insertable<Database['dbAccount']>['roles']>().toEqualTypeOf<string[] | undefined>()
+    expectTypeOf<Selectable<Database['appDatabaseUser']>['authDatabase']>().toEqualTypeOf<string | null>()
     expectTypeOf<Insertable<Database['admin']>['id']>().toEqualTypeOf<number | undefined>()
   })
 
