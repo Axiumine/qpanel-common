@@ -64,7 +64,7 @@ export interface UserDescription {
   readonly hostPattern: string | null
   /** Entries as `checkRoles` reads them: MongoDB `role` or `role@db`, PostgreSQL and MySQL names, one Redis ACL rule. */
   readonly roles: readonly string[]
-  /** `db_account.auth_database`, MongoDB's `authSource`. `null` for an application user. */
+  /** `auth_database` of a `db_account` or an `app_database_user`, MongoDB's `authSource`. `null` when none is stored. */
   readonly authDatabase: string | null
 }
 

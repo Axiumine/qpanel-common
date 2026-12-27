@@ -8,6 +8,16 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-27
+
+Needs `qpanel-db-setup` 0.28.0.
+
+### Added
+
+- `db/schema`: `appDatabaseUser.authDatabase`, the database an application database user authenticates against. `connection/*`
+  already takes it as `user.authDatabase`: a MongoDB application user that has one gets it as `authSource`, and its create
+  script makes the user there, with its roles still on the application database.
+
 ## [0.33.0] - 2026-12-26
 
 Needs `qpanel-db-setup` 0.26.0.

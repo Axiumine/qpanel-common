@@ -668,6 +668,7 @@ export interface AppDatabaseUserTable {
   idAppDatabase: string
   username: string
   hostPattern: string | null
+  authDatabase: string | null
   roles: Generated<string[]>
   idSecret: string | null
   notes: string | null

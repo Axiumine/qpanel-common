@@ -287,6 +287,15 @@ describe('MongoDB outputs: the authentication database', () => {
     expect(source({ database: null })).toBe('admin')
   })
 
+  it('makes an application user with its own one there, with its roles still on the application database', () => {
+    const outputs = build({ database: 'shop', user: { authDatabase: 'admin', roles: ['readWrite'] } })
+    const script = outputById(outputs, 'mongodb.create').text
+
+    expect(outputById(outputs, 'mongodb.uri').text).toContain('/shop?authSource=admin')
+    expect(script.split('\n')[0]).toBe('use admin')
+    expect(script).toContain('{ role: "readWrite", db: "shop" }')
+  })
+
   it('ignores a param that is not text or is empty', () => {
     expect(source({ instance: { params: { authSource: 5 } } })).toBe('shop')
     expect(source({ instance: { params: { authSource: '' } } })).toBe('shop')
