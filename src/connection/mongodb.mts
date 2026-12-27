@@ -45,7 +45,7 @@ function connectionUri(r: ResolvedConnection, source: string): string {
   const options = [
     name === null ? null : `replicaSet=${uriComponent(name)}`,
     `authSource=${uriComponent(source)}`,
-    r.tls ? 'tls=true' : null
+    `tls=${String(r.tls)}`
   ]
   const scheme = r.srvHost === null ? 'mongodb' : 'mongodb+srv'
   const hosts = r.srvHost ?? hostList(r)
@@ -114,7 +114,7 @@ export function mongodbOutputs(r: ResolvedConnection): ConnectionOutput[] {
   // with no user in it. A list of hosts and `set/host` are read as they are.
   const lone = name === null && r.nodes.length === 1 ? r.nodes[0] : undefined
   const where = lone?.host.startsWith('[')
-    ? shellQuote(`mongodb://${lone.host}:${String(lone.port)}/`)
+    ? shellQuote(`mongodb://${lone.host}:${String(lone.port)}/${r.tls ? '' : '?tls=false'}`)
     : `--host ${shellQuote(hostArgument)}`
   const flags = `mongosh ${where}${r.tls ? ' --tls' : ''} -u ${shellQuote(r.username)} --authenticationDatabase ${shellQuote(source)} -p`
   const nodeSnippet = joinLines([

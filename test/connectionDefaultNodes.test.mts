@@ -10,10 +10,10 @@ import { connectionInput } from './support/connection.mts'
 /**
  * SHA-256 of every output of an engine, over each topology with and without TLS, as version 0.17.3 wrote them: before a node
  * could be chosen by its role. The default must not change by one byte (parent ADR-034). Change a digest only with the output
- * it stands for.
+ * it stands for. MongoDB's is that of 0.35.1, which writes `tls=false` for an instance without TLS (parent ADR-108).
  */
 const AS_IN_0_17_3: Readonly<Record<DbEngine, string>> = {
-  mongodb: '0d34b50558f295d919e87d31802ee5cc871c6b73f2d43973eed0d6a7d5fce1a5',
+  mongodb: 'd9ee2e65408f9a2df583c06ba471a793896e765ae9fbb07e024116391a3b68c9',
   postgres: 'de8059f55dbe51b58bb0728e993833df83435768bc6882b5a9e46692fc46f074',
   mysql: '4e95ba93116c32997cbf7c315ab700a3a743b00e8b8077388c90261af7c114a1',
   redis: '282e864588a37a9d129ab78907406e6347eb33f7ce304a8ff2bccc1a15786a74'
@@ -44,7 +44,7 @@ function digest(engine: DbEngine, nodeChoice?: NodeChoice): string {
 }
 
 describe.each(Object.entries(AS_IN_0_17_3) as [DbEngine, string][])('the outputs of %s', (engine, expected) => {
-  it('are those of 0.17.3 when no choice of nodes is made, whatever their roles', () => {
+  it('are the pinned ones when no choice of nodes is made, whatever their roles', () => {
     expect(digest(engine)).toBe(expected)
   })
 

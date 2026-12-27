@@ -124,10 +124,10 @@ describe('MongoDB outputs: a replica set with TLS', () => {
 })
 
 describe('MongoDB outputs: the connection string', () => {
-  it('lists the hosts in node order and leaves out replicaSet, authSource aside, when there is no replica set and no TLS', () => {
+  it('lists the hosts in node order and says tls=false and leaves out replicaSet when there is no replica set and no TLS', () => {
     const uri = outputById(build({ nodes: [{ host: 'db1.example.test', port: 27018, position: 0 }] }), 'mongodb.uri').text
 
-    expect(uri).toBe('mongodb://app:xS3cret-Pw@db1.example.test:27018/shop?authSource=shop')
+    expect(uri).toBe('mongodb://app:xS3cret-Pw@db1.example.test:27018/shop?authSource=shop&tls=false')
   })
 
   it('ignores a replica set name when the topology is not a replica set', () => {
@@ -144,7 +144,7 @@ describe('MongoDB outputs: the connection string', () => {
 
   it('leaves out replicaSet for a replica set that has no name', () => {
     expect(outputById(build({ instance: { topology: 'replica_set', replicaSetName: null } }), 'mongodb.uri').text).toBe(
-      'mongodb://app:xS3cret-Pw@db1.example.test/shop?authSource=shop'
+      'mongodb://app:xS3cret-Pw@db1.example.test/shop?authSource=shop&tls=false'
     )
   })
 
@@ -191,14 +191,16 @@ describe('MongoDB outputs: the connection string', () => {
   it('has no database in the path for a management account, which connects to the instance', () => {
     const outputs = build({ database: null, user: { username: 'root' } })
 
-    expect(outputById(outputs, 'mongodb.uri').text).toBe('mongodb://root:xS3cret-Pw@db1.example.test/?authSource=admin')
+    expect(outputById(outputs, 'mongodb.uri').text).toBe(
+      'mongodb://root:xS3cret-Pw@db1.example.test/?authSource=admin&tls=false'
+    )
   })
 
   it('encodes the database and the replica set name', () => {
     const outputs = build({ database: 'my db', instance: { topology: 'replica_set', replicaSetName: 'rs 0/a' } })
 
     expect(outputById(outputs, 'mongodb.uri').text).toBe(
-      'mongodb://app:xS3cret-Pw@db1.example.test/my%20db?replicaSet=rs%200%2Fa&authSource=my%20db'
+      'mongodb://app:xS3cret-Pw@db1.example.test/my%20db?replicaSet=rs%200%2Fa&authSource=my%20db&tls=false'
     )
   })
 
@@ -206,8 +208,8 @@ describe('MongoDB outputs: the connection string', () => {
     const standard = build({ nodes: [{ host: '[::1]', port: 27017, position: 0 }] })
     const other = build({ nodes: [{ host: '::1', port: 27018, position: 0 }] })
 
-    expect(outputById(standard, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]/shop?authSource=shop')
-    expect(outputById(other, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]:27018/shop?authSource=shop')
+    expect(outputById(standard, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]/shop?authSource=shop&tls=false')
+    expect(outputById(other, 'mongodb.uri').text).toBe('mongodb://app:xS3cret-Pw@[::1]:27018/shop?authSource=shop&tls=false')
   })
 
   // mongosh 2 reads a lone `--host` up to its first colon, so `--host '[::1]'` fails there with "Unable to parse [".
@@ -216,7 +218,7 @@ describe('MongoDB outputs: the connection string', () => {
     const other = build({ instance: { tls: true }, nodes: [{ host: '[2001:db8::1]', port: 27018, position: 0 }] })
 
     expect(outputById(standard, 'mongodb.mongosh-flags').text).toBe(
-      "mongosh 'mongodb://[::1]:27017/' -u 'app' --authenticationDatabase 'shop' -p"
+      "mongosh 'mongodb://[::1]:27017/?tls=false' -u 'app' --authenticationDatabase 'shop' -p"
     )
     expect(outputById(other, 'mongodb.mongosh-flags').text).toBe(
       "mongosh 'mongodb://[2001:db8::1]:27018/' --tls -u 'app' --authenticationDatabase 'shop' -p"
@@ -316,7 +318,7 @@ describe('MongoDB outputs: the driver snippets', () => {
 
     expect(outputById(outputs, 'mongodb.node').text).not.toContain('client.db')
     expect(outputById(outputs, 'mongodb.mongoose').text).toBe(
-      `import mongoose from 'mongoose'\n\nawait mongoose.connect("mongodb://app:${PASSWORD}@db1.example.test/?authSource=admin")`
+      `import mongoose from 'mongoose'\n\nawait mongoose.connect("mongodb://app:${PASSWORD}@db1.example.test/?authSource=admin&tls=false")`
     )
     expect(outputById(outputs, 'mongodb.env').text).not.toContain('MONGODB_DATABASE')
   })
