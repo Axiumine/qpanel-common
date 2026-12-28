@@ -231,9 +231,9 @@ describe('the Database type', () => {
   })
 
   it('prices a domain in euro cents with a frequency and payment terms, and has no currency', () => {
-    expectTypeOf<Selectable<Database['domain']>['priceCents']>().toEqualTypeOf<number>()
-    expectTypeOf<Selectable<Database['domain']>['invoiceFrequency']>().toEqualTypeOf<InvoiceFrequency>()
-    expectTypeOf<Selectable<Database['domain']>['paymentTermsDays']>().toEqualTypeOf<number>()
+    expectTypeOf<Selectable<Database['domain']>['priceCents']>().toEqualTypeOf<number | null>()
+    expectTypeOf<Selectable<Database['domain']>['invoiceFrequency']>().toEqualTypeOf<InvoiceFrequency | null>()
+    expectTypeOf<Selectable<Database['domain']>['paymentTermsDays']>().toEqualTypeOf<number | null>()
     expectTypeOf<Selectable<Database['domain']>>().not.toHaveProperty('currency')
     expectTypeOf<Selectable<Database['domain']>>().not.toHaveProperty('annualFeeCents')
   })
