@@ -312,7 +312,7 @@ describe('package.json exports map', () => {
     expect(packageJson.files).toEqual(['dist', 'CHANGELOG.md'])
     expect(packageJson.license).toBe('AGPL-3.0-or-later')
     expect(packageJson.publishConfig).toEqual({ access: 'public', registry: 'https://registry.npmjs.org/' })
-    expect(packageJson.engines.node).toBe('^26.13.1')
+    expect(packageJson.engines.node).toBe('^26.15.0')
     expect(packageJson['type']).toBe('module')
   })
 

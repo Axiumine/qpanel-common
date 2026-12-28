@@ -605,7 +605,7 @@ they return a new ring and the text to write, and write nothing.
 
 ## Development
 
-Node 26.13.1 (`.nvmrc`), Yarn 4.18.1 through corepack. Arm the git hooks once per clone with `./scripts/bootstrap.sh` from the
+Node 26.15.0 (`.nvmrc`), Yarn 4.18.1 through corepack. Arm the git hooks once per clone with `./scripts/bootstrap.sh` from the
 parent workspace (a fresh `yarn install` also does it).
 
 | Command | What |
