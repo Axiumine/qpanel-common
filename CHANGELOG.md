@@ -8,6 +8,10 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+### Changed
+
+- `engines.node` is `^26.15.0` (was `^26.13.1`): 26.15.0 is a security release of Node, with HTTP/2 and TLS fixes.
+
 ## [0.37.0] - 2026-12-28
 
 Needs `qpanel-db-setup` 0.32.0.

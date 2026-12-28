@@ -142,7 +142,7 @@ function seal(key: Buffer, iv: Buffer, aad: Buffer, plaintext: Buffer): { cipher
  *
  * ⚠️ `authTagLength` is passed explicitly, so a truncated tag can never authenticate: GCM verifies against 8 bytes as
  * readily as against 16, at 2^64 instead of 2^128 to forge. Since Node 25 (DEP0182 end-of-life) node refuses a short
- * tag without being told the length, so on the `^26.13.1` this package requires `{}` and `{ authTagLength: 16 }` behave
+ * tag without being told the length, so on the `^26.15.0` this package requires `{}` and `{ authTagLength: 16 }` behave
  * identically: measured on 26.13.1, a 16-byte tag passes and a 12-, 8- or 4-byte tag throws at `setAuthTag` under both.
  * The option stays as the statement of intent and as the guard for a runtime that still accepts a short tag, and the
  * mutant that empties it is equivalent on every node this package can be installed on. The tag handed to this function
