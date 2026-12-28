@@ -154,7 +154,7 @@ export function unwrapKeygripKeys(wrapped: string, version: number, kek: Buffer)
   const ciphertext = raw.subarray(KEYGRIP_IV_BYTES + KEYGRIP_TAG_BYTES)
 
   // ⚠️ `authTagLength` is passed explicitly so a truncated tag can never authenticate. Since Node 25 (DEP0182 end-of-life) node
-  // refuses a short GCM tag without it, so on the `^26.15.0` this package requires the option changes nothing, and the mutant that
+  // refuses a short GCM tag without it, so on the `^26.15.1` this package requires the option changes nothing, and the mutant that
   // empties it is equivalent. It stays as the statement of intent and as the guard for a runtime that still accepts a short tag.
   // Stryker disable next-line ObjectLiteral: equivalent on node >=25, where a short GCM tag is refused without authTagLength, see above
   const decipher = createDecipheriv('aes-256-gcm', kek, iv, { authTagLength: KEYGRIP_TAG_BYTES })
