@@ -56,6 +56,11 @@ export const INVOICE_FREQUENCIES = ['monthly', 'quarterly', 'semiannual', 'annua
 
 export type InvoiceFrequency = (typeof INVOICE_FREQUENCIES)[number]
 
+/** The values of the `qpanel.domain_kind` enum: a public domain, or a LAN website on the owner's own network (ADR-111). */
+export const DOMAIN_KINDS = ['public', 'lan'] as const
+
+export type DomainKind = (typeof DOMAIN_KINDS)[number]
+
 /** The values of the `qpanel.disk_technology` enum: what a disk of a server is. */
 export const DISK_TECHNOLOGIES = ['hdd', 'sata', 'nvme'] as const
 
@@ -230,19 +235,25 @@ export interface DomainTable {
   id: Id
   /** The A-label, lower case (`citext`). */
   name: string
-  idRegistrar: string
-  idClient: string
+  /**
+   * Defaults to `public`. A `lan` row is a LAN website: no registrar, expiry date, price, invoicing or auto renewal, and a
+   * client or none. A `public` row has every one of the six columns below that can be `null`
+   * (`domain_public_is_complete`, `domain_lan_is_not_billed`).
+   */
+  kind: Generated<DomainKind>
+  idRegistrar: string | null
+  idClient: string | null
   /** A calendar date, `YYYY-MM-DD`. */
-  expiresOn: string
+  expiresOn: string | null
   /**
    * The amount of each invoice, in euro cents (EUR is the only currency, ADR-019): a domain at EUR 15 a year is 1500.
    * `CHECK (price_cents >= 0)`.
    */
-  priceCents: number
-  /** Defaults to `annual`. */
-  invoiceFrequency: Generated<InvoiceFrequency>
-  /** Days to pay an invoice, `0` to `365`; defaults to 30. */
-  paymentTermsDays: Generated<number>
+  priceCents: number | null
+  /** Defaults to `annual`: a LAN website is inserted with `null`. */
+  invoiceFrequency: Generated<InvoiceFrequency | null>
+  /** Days to pay an invoice, `0` to `365`; defaults to 30: a LAN website is inserted with `null`. */
+  paymentTermsDays: Generated<number | null>
   autoRenew: Generated<boolean>
   notes: string | null
   createdAt: Timestamp
