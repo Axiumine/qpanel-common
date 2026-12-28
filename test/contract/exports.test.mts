@@ -89,6 +89,7 @@ const PUBLIC_API: Record<string, string[]> = {
     'DB_ENGINES',
     'DB_TOPOLOGIES',
     'DISK_TECHNOLOGIES',
+    'DOMAIN_KINDS',
     'ENVIRONMENTS',
     'INVOICE_FREQUENCIES',
     'RAID_KINDS',
