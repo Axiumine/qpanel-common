@@ -12,6 +12,8 @@ import {
   type DbEngine,
   type DbTopology,
   DISK_TECHNOLOGIES,
+  DOMAIN_KINDS,
+  type DomainKind,
   type Environment,
   ENVIRONMENTS,
   INVOICE_FREQUENCIES,
@@ -50,6 +52,12 @@ describe('the enums of the database', () => {
 
   it('lists the invoice frequencies in the order of the qpanel.invoice_frequency enum', () => {
     expect(INVOICE_FREQUENCIES).toEqual(['monthly', 'quarterly', 'semiannual', 'annual', 'one_off'])
+  })
+
+  it('lists the domain kinds in the order of the qpanel.domain_kind enum', () => {
+    expect(DOMAIN_KINDS).toEqual(['public', 'lan'])
+    expectTypeOf<DomainKind>().toEqualTypeOf<'public' | 'lan'>()
+    expectTypeOf<Selectable<Database['domain']>['kind']>().toEqualTypeOf<DomainKind>()
   })
 
   it('lists the disk technologies in the order of the qpanel.disk_technology enum', () => {
@@ -173,7 +181,7 @@ describe('the Database type', () => {
     expectTypeOf<Selectable<Database['auditEvent']>['id']>().toEqualTypeOf<string>()
     expectTypeOf<Selectable<Database['auditEvent']>['detail']>().toEqualTypeOf<Record<string, unknown>>()
     expectTypeOf<Selectable<Database['dbInstance']>['params']>().toEqualTypeOf<Record<string, unknown>>()
-    expectTypeOf<Selectable<Database['domain']>['expiresOn']>().toEqualTypeOf<string>()
+    expectTypeOf<Selectable<Database['domain']>['expiresOn']>().toEqualTypeOf<string | null>()
   })
 
   it('leaves out of an insert the ids, the timestamps and every column that has a default', () => {
@@ -199,12 +207,13 @@ describe('the Database type', () => {
     expectTypeOf<Flat<Insertable<Database['domain']>>>().toEqualTypeOf<{
       id?: string | undefined
       name: string
-      idRegistrar: string
-      idClient: string
-      expiresOn: string
-      priceCents: number
-      invoiceFrequency?: InvoiceFrequency | undefined
-      paymentTermsDays?: number | undefined
+      kind?: DomainKind | undefined
+      idRegistrar?: string | null
+      idClient?: string | null
+      expiresOn?: string | null
+      priceCents?: number | null
+      invoiceFrequency?: InvoiceFrequency | null | undefined
+      paymentTermsDays?: number | null | undefined
       autoRenew?: boolean | undefined
       notes?: string | null
       createdAt?: Date | undefined

@@ -8,6 +8,19 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-28
+
+Needs `qpanel-db-setup` 0.32.0.
+
+### Added
+
+- `db/schema`: `DOMAIN_KINDS`, `DomainKind` and `domain.kind` (`public` or `lan`, a LAN website).
+
+### Changed
+
+- `DomainTable`: `idRegistrar`, `idClient`, `expiresOn`, `priceCents`, `invoiceFrequency` and `paymentTermsDays` can be `null`,
+  which only a LAN website has.
+
 ## [0.36.0] - 2026-12-27
 
 Needs `qpanel-db-setup` 0.31.0.
