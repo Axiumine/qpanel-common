@@ -485,7 +485,7 @@ describe('scrubSentryEvent: a whole event', () => {
         op: 'http.server',
         data: { 'http.method': 'POST', 'url.path': '/resource', 'url.full': 'https://host.test/resource' }
       },
-      runtime: { name: 'node', version: 'v26.15.0' }
+      runtime: { name: 'node', version: 'v26.15.1' }
     },
     exception: { values: [{ type: 'TypeError', value: 'x is not a function', stacktrace: { frames: [frame] } }] }
   }
