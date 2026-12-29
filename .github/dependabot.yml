@@ -10,8 +10,8 @@
 #
 # So before merging one: fetch the branch, check it out, `yarn install` and run `yarn test:cov` on it.
 #
-# ⚠️ Dependabot's own update jobs run on GitHub's runners; the jobs its pull request starts run on the CI runners outside
-# the LAN (label dependabot-ci). No npm token lives on GitHub, ever, so
+# ⚠️ Dependabot's own update jobs run on GitHub's runners; the jobs its pull request starts run on `runner4`, which has no
+# LAN access (parent ADR-114). No npm token lives on GitHub, ever, so
 # Dependabot can only resolve what npmjs.org serves publicly, and every qPanel package is public
 # (ADR-045, ADR-048); the services `ignore` @axiumine/qpanel-common and @axiumine/qpanel-db-setup all
 # the same, because their ranges move by hand.

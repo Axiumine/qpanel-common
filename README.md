@@ -621,7 +621,7 @@ The hooks run no tests and no scan: `pre-commit` checks secrets and lints the st
 SAST and advisories on a pull request, on `main` and on a tag; the exports contract and coverage 100 on a pull request alone
 (parent ADR-096); mutation 100 and Qodana on a `v*` tag. Run `yarn test:cov` yourself before a push. Never lower a threshold or remove a gate.
 Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
-A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
+CI runs on `runner4`, the owner's dedicated CI server, a Dependabot pull request included.
 
 A change that only adds or edits Markdown runs no gate and no CodeQL analysis in CI, and lint alone in `pre-push` (workspace
 ADR-085, `.githooks/docs-only.sh`). A `*.md` under `src/`, `test/`, `migrations/`, `sql/` or `redis/`, a new root `README*` or
@@ -639,12 +639,12 @@ rules of `qpanel-db-setup/redis/bootstrap-acl.sh`.
 A change here reaches a consumer only as a published version: bump `version`, update `CHANGELOG.md`, merge into `main`, push
 `main`, then push the tag `v<version>`. `.github/workflows/release.yml` publishes it (parent ADR-027):
 
-1. **gates**: `gates.yml`, called as a workflow, on the self-hosted runners. It runs no test (parent ADR-096): it fails unless
+1. **gates**: `gates.yml`, called as a workflow, on `runner4`. It runs no test (parent ADR-096): it fails unless
    the tagged tree is the head of a pull request merged into `main` whose `gates` check passed, and Qodana reads the coverage
    report that pull request run kept (90 days). Mutation testing runs here;
-2. **pack**, self-hosted: refuses a tag that is not `v<version of package.json>` or a commit that is not on `main`, builds the
+2. **build**, on `ubuntu-24.04` (GitHub-hosted, parent ADR-052): refuses a tag that is not `v<version of package.json>` or a commit that is not on `main`, builds the
    tarball, records its SHA-256 and uploads it as an artifact kept for one day;
-3. **publish**, on `ubuntu-24.04`, the only GitHub-hosted job: checks the SHA-256 and runs `npm publish` on the tarball with npm
+3. **publish**, on `ubuntu-24.04` too: checks the SHA-256 and runs `npm publish` on the tarball with npm
    trusted publishing (OIDC). It checks out nothing, installs nothing and holds no token.
 
 The package's trusted publisher on npmjs.org names this repository and the file `release.yml` (set once by the owner). Never
