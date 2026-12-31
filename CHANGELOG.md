@@ -8,7 +8,16 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-31
+
+### Fixed
+
+- A test of the Qdrant snippet now tells `getCollection` from `getCollections`. No change to `dist/`: this is `0.39.0`, which
+  was never published.
+
 ## [0.39.0] - 2026-12-31
+
+**Never published**: the release run of the tag `v0.39.0` failed in the `mutation` job. Use 0.39.1.
 
 Needs `qpanel-db-setup` 0.34.0.
 
