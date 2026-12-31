@@ -146,7 +146,7 @@ describe('dist smoke: catalogues', () => {
 
 describe('dist smoke: connection', () => {
   const input = (
-    engine: 'mongodb' | 'postgres' | 'mysql' | 'redis',
+    engine: 'mongodb' | 'postgres' | 'mysql' | 'redis' | 'neo4j' | 'qdrant',
     port: number,
     password: string | null
   ): Parameters<Outputs['buildConnectionOutputs']>[0] => ({
@@ -157,7 +157,7 @@ describe('dist smoke: connection', () => {
     password
   })
 
-  it('builds the outputs of the four engines through the built files only', async () => {
+  it('builds the outputs of every engine through the built files only', async () => {
     const { buildConnectionOutputs } = await loadOutputs()
     const { MASK } = await loadConnectionTypes()
 
@@ -172,6 +172,12 @@ describe('dist smoke: connection', () => {
     )
     expect(buildConnectionOutputs(input('mongodb', 27017, 'xS3cret')).find((output) => output.id === 'mongodb.uri')?.text).toBe(
       'mongodb://app:xS3cret@db1.example.test/shop?authSource=shop&tls=false'
+    )
+    expect(buildConnectionOutputs(input('neo4j', 7687, 'xS3cret')).find((output) => output.id === 'neo4j.uri')?.text).toBe(
+      'neo4j://db1.example.test:7687'
+    )
+    expect(buildConnectionOutputs(input('qdrant', 6333, 'xS3cret')).find((output) => output.id === 'qdrant.url')?.text).toBe(
+      'http://db1.example.test:6333'
     )
   })
 

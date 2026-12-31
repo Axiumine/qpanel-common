@@ -13,6 +13,7 @@ import {
   envVariables,
   outputById,
   parseConninfo,
+  readCypher,
   runSnippet,
   shellCall,
   splitRedisArguments,
@@ -323,6 +324,31 @@ describe('Redis outputs, fuzzed', () => {
         expect(words.slice(0, 5)).toEqual(['ACL', 'SETUSER', username, 'on', `>${secret}`])
         expect(pattern.startsWith('~') && pattern.endsWith('*')).toBe(true)
         expect(pattern.slice(1, -1).replace(/\\(.)/gsu, '$1')).toBe(prefix.endsWith(':') ? prefix : `${prefix}:`)
+      })
+    )
+  })
+})
+
+describe('Neo4j outputs, fuzzed', () => {
+  // Backslashes, `u`, hexadecimal digits and quotes: what spells a `\\uXXXX`, which Neo4j replaces before it reads a query.
+  const escapes = fc.string({
+    unit: fc.constantFrom('\\', 'u', '0', '2', '6', '7', '`', "'", '"', ';', '/', ' ', 'a'),
+    minLength: 1
+  })
+  const value = fc.oneof(escapes, hostileText(1))
+
+  it('the create script reads back as the database, the user, the password and the role, and nothing else', () => {
+    fc.assert(
+      fc.property(value, value, value, value, (username, secret, name, role) => {
+        const input = connectionInput('neo4j', { user: { username, roles: [role] }, password: secret, database: name })
+
+        fc.pre(role !== 'PUBLIC')
+
+        expect(readCypher(text(input, 'neo4j.create'))).toEqual([
+          ['CREATE', 'DATABASE', { name }, 'IF', 'NOT', 'EXISTS'],
+          ['CREATE', 'USER', { name: username }, 'SET', 'PASSWORD', { string: secret }, 'CHANGE', 'NOT', 'REQUIRED'],
+          ['GRANT', 'ROLE', { name: role }, 'TO', { name: username }]
+        ])
       })
     )
   })

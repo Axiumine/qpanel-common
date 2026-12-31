@@ -1,7 +1,9 @@
 import type { DbEngine } from '../db/schema.mjs'
 import { mongodbOutputs } from './mongodb.mjs'
 import { mysqlOutputs } from './mysql.mjs'
+import { neo4jOutputs } from './neo4j.mjs'
 import { postgresOutputs } from './postgres.mjs'
+import { qdrantOutputs } from './qdrant.mjs'
 import { redisOutputs } from './redis.mjs'
 import { resolveConnection, type ResolvedConnection } from './resolve.mjs'
 import type { ConnectionInput, ConnectionOutput } from './types.mjs'
@@ -10,7 +12,9 @@ const BUILDERS: Readonly<Record<DbEngine, (resolved: ResolvedConnection) => Conn
   mongodb: mongodbOutputs,
   postgres: postgresOutputs,
   mysql: mysqlOutputs,
-  redis: redisOutputs
+  redis: redisOutputs,
+  neo4j: neo4jOutputs,
+  qdrant: qdrantOutputs
 }
 
 /**

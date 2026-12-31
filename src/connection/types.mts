@@ -59,10 +59,11 @@ export interface NodeDescription {
 
 /** One `app_database_user` or `db_account`: who connects, with which roles. */
 export interface UserDescription {
+  /** The user name; for Qdrant, which has no users, the name of the API key (the password is the key). */
   readonly username: string
   /** The MySQL host part of `'user'@'host'`; `%` when `null`. */
   readonly hostPattern: string | null
-  /** Entries as `checkRoles` reads them: MongoDB `role` or `role@db`, PostgreSQL and MySQL names, one Redis ACL rule. */
+  /** Entries as `checkRoles` reads them: MongoDB `role` or `role@db`, PostgreSQL, MySQL, Neo4j and Qdrant names, one Redis ACL rule. */
   readonly roles: readonly string[]
   /** `auth_database` of a `db_account` or an `app_database_user`, MongoDB's `authSource`. `null` when none is stored. */
   readonly authDatabase: string | null
@@ -93,7 +94,7 @@ export interface ConnectionInput {
 
 export type OutputKind = 'uri' | 'command' | 'env' | 'snippet' | 'script'
 
-export type OutputLanguage = 'text' | 'shell' | 'dotenv' | 'javascript' | 'sql' | 'redis'
+export type OutputLanguage = 'text' | 'shell' | 'dotenv' | 'javascript' | 'sql' | 'redis' | 'cypher'
 
 /** One thing the SPA can show and copy. */
 export interface ConnectionOutput {

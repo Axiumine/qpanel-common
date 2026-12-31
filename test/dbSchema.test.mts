@@ -46,7 +46,7 @@ describe('the enums of the database', () => {
   })
 
   it('lists the engines in the order of the qpanel.db_engine enum', () => {
-    expect(DB_ENGINES).toEqual(['mongodb', 'redis', 'postgres', 'mysql'])
+    expect(DB_ENGINES).toEqual(['mongodb', 'redis', 'postgres', 'mysql', 'neo4j', 'qdrant'])
   })
 
   it('lists the topologies in the order of the qpanel.db_topology enum', () => {
@@ -96,7 +96,7 @@ describe('the enums of the database', () => {
 
   it('derives the union types from the constants', () => {
     expectTypeOf<Environment>().toEqualTypeOf<'development' | 'testing' | 'staging' | 'production'>()
-    expectTypeOf<DbEngine>().toEqualTypeOf<'mongodb' | 'redis' | 'postgres' | 'mysql'>()
+    expectTypeOf<DbEngine>().toEqualTypeOf<'mongodb' | 'redis' | 'postgres' | 'mysql' | 'neo4j' | 'qdrant'>()
     expectTypeOf<DbTopology>().toEqualTypeOf<'standalone' | 'replica_set' | 'sharded' | 'cluster' | 'sentinel'>()
     expectTypeOf<InvoiceFrequency>().toEqualTypeOf<'monthly' | 'quarterly' | 'semiannual' | 'annual' | 'one_off'>()
   })

@@ -39,7 +39,7 @@ export const ENVIRONMENTS = ['development', 'testing', 'staging', 'production'] 
 export type Environment = (typeof ENVIRONMENTS)[number]
 
 /** The values of the `qpanel.db_engine` enum. */
-export const DB_ENGINES = ['mongodb', 'redis', 'postgres', 'mysql'] as const
+export const DB_ENGINES = ['mongodb', 'redis', 'postgres', 'mysql', 'neo4j', 'qdrant'] as const
 
 export type DbEngine = (typeof DB_ENGINES)[number]
 

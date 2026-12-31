@@ -11,7 +11,9 @@ describe('defaultNodePort', () => {
       ['mongodb', 27017],
       ['redis', 6379],
       ['postgres', 5432],
-      ['mysql', 3306]
+      ['mysql', 3306],
+      ['neo4j', 7687],
+      ['qdrant', 6333]
     ])
     expect(defaultNodePort('redis', 'data')).toBe(6379)
   })
