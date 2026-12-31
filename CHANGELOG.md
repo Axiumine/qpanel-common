@@ -8,6 +8,15 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-31
+
+Needs `qpanel-db-setup` 0.33.0.
+
+### Added
+
+- `db/schema`: `CPU_KINDS` and `CpuKind`; `server.model`, `cpuKind`, `cpuModel`, `cpuCores` and `cpuThreads`; `serverDisk.model`,
+  `nvmeGen` and `sataSpeedMbps`; the table `serverNetworkCard`.
+
 ### Changed
 
 - `engines.node` is `^26.15.1` (was `^26.13.1`): 26.15.0 is a security release of Node, with HTTP/2 and TLS fixes, and 26.15.1 follows it.

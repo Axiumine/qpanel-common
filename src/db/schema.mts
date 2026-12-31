@@ -66,6 +66,11 @@ export const DISK_TECHNOLOGIES = ['hdd', 'sata', 'nvme'] as const
 
 export type DiskTechnology = (typeof DISK_TECHNOLOGIES)[number]
 
+/** The values of the `qpanel.cpu_kind` enum: whether a server's CPUs are virtual or physical. */
+export const CPU_KINDS = ['virtual', 'physical'] as const
+
+export type CpuKind = (typeof CPU_KINDS)[number]
+
 /** The values of the `qpanel.currency` enum, the currencies a server's monthly price can be in: each has two decimals. */
 export const CURRENCIES = ['eur', 'usd', 'gbp', 'chf'] as const
 
@@ -372,8 +377,17 @@ export interface ServerTable {
   privateIpv6: Generated<string[]>
   /** Floating addresses, of either family, under the same rules. */
   floatingIps: Generated<string[]>
-  /** More than zero when known, like `ramGb`. */
+  /** The model of the machine, 1 to 100 characters. */
+  model: string | null
+  /** Whether the CPUs are virtual or physical, when known. */
+  cpuKind: CpuKind | null
+  /** The one CPU model of the machine, 1 to 100 characters. */
+  cpuModel: string | null
+  /** The virtual CPUs of a virtual one, the sockets of a physical one. More than zero when known, like `ramGb`. */
   cpuCount: number | null
+  /** The cores and the threads of each socket, more than zero: a physical CPU has both, and `cpuCount` too; no other has them. */
+  cpuCores: number | null
+  cpuThreads: number | null
   ramGb: number | null
   /** What a month of the server costs, in hundredths of `monthlyPriceCurrency`. */
   monthlyPriceCents: number | null
@@ -409,6 +423,26 @@ export interface ServerDiskTable {
   position: number
   sizeGb: number
   technology: DiskTechnology
+  /** 1 to 100 characters. */
+  model: string | null
+  /** The PCIe generation of an NVMe disk, more than zero; no other disk has one. */
+  nvmeGen: number | null
+  /** The link speed of a SATA disk in megabits a second, more than zero; no other disk has one. */
+  sataSpeedMbps: number | null
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+/** One network card of a server. */
+export interface ServerNetworkCardTable {
+  id: Id
+  idServer: string
+  position: number
+  /** How many ports it has, more than zero, each of `speedMbps` megabits a second. */
+  ports: number
+  speedMbps: number
+  /** 1 to 100 characters. */
+  model: string | null
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -731,6 +765,7 @@ export interface Database {
   isoImage: IsoImageTable
   gpu: GpuTable
   serverGpu: ServerGpuTable
+  serverNetworkCard: ServerNetworkCardTable
   serverReverseDns: ServerReverseDnsTable
   sshAccess: SshAccessTable
   sshUser: SshUserTable
