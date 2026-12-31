@@ -3,6 +3,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
   ADMIN_ID,
+  CPU_KINDS,
+  type CpuKind,
   CURRENCIES,
   type Currency,
   type Database,
@@ -12,6 +14,7 @@ import {
   type DbEngine,
   type DbTopology,
   DISK_TECHNOLOGIES,
+  type DiskTechnology,
   DOMAIN_KINDS,
   type DomainKind,
   type Environment,
@@ -62,6 +65,10 @@ describe('the enums of the database', () => {
 
   it('lists the disk technologies in the order of the qpanel.disk_technology enum', () => {
     expect(DISK_TECHNOLOGIES).toEqual(['hdd', 'sata', 'nvme'])
+  })
+
+  it('lists the CPU kinds in the order of the qpanel.cpu_kind enum', () => {
+    expect(CPU_KINDS).toEqual(['virtual', 'physical'])
   })
 
   it('lists the currencies in the order of the qpanel.currency enum', () => {
@@ -121,6 +128,7 @@ describe('the Database type', () => {
       | 'isoImage'
       | 'gpu'
       | 'serverGpu'
+      | 'serverNetworkCard'
       | 'serverReverseDns'
       | 'dbInstance'
       | 'dbInstanceNode'
@@ -275,7 +283,12 @@ describe('the Database type', () => {
       privateIpv4?: string[] | undefined
       privateIpv6?: string[] | undefined
       floatingIps?: string[] | undefined
+      model?: string | null
+      cpuKind?: CpuKind | null
+      cpuModel?: string | null
       cpuCount?: number | null
+      cpuCores?: number | null
+      cpuThreads?: number | null
       ramGb?: number | null
       monthlyPriceCents?: number | null
       monthlyPriceCurrency?: Currency | undefined
@@ -302,6 +315,32 @@ describe('the Database type', () => {
       idGpu: string
       position: number
       quantity: number
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+  })
+
+  it('requires the place, the size and the technology of a disk, and the ports and the speed of a network card', () => {
+    expectTypeOf<Flat<Insertable<Database['serverDisk']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idServer: string
+      idRaidGroup?: string | null
+      position: number
+      sizeGb: number
+      technology: DiskTechnology
+      model?: string | null
+      nvmeGen?: number | null
+      sataSpeedMbps?: number | null
+      createdAt?: Date | undefined
+      updatedAt?: Date | undefined
+    }>()
+    expectTypeOf<Flat<Insertable<Database['serverNetworkCard']>>>().toEqualTypeOf<{
+      id?: string | undefined
+      idServer: string
+      position: number
+      ports: number
+      speedMbps: number
+      model?: string | null
       createdAt?: Date | undefined
       updatedAt?: Date | undefined
     }>()
