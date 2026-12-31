@@ -31,7 +31,7 @@ Each module is its own `exports` entry. There is no root entry: import the modul
 | `@axiumine/qpanel-common/catalogues/ssh` | the SSH login methods, user names and knock ports, their caps and checks (ADR-039); browser-safe |
 | `@axiumine/qpanel-common/connection/ssh` | `buildSshOutputs`: knock commands, `ssh` per way to log in and per other address, the `~/.ssh/config` block; `knownHostsLines`; no secret; browser-safe |
 | `@axiumine/qpanel-common/connection/defaults` | `defaultNodePort`, `defaultServerAddress`: what a database node with no address listens on; browser-safe |
-| `@axiumine/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for the four engines; browser-safe |
+| `@axiumine/qpanel-common/connection/outputs` | `buildConnectionOutputs`: connection strings, CLI commands, env blocks, driver snippets and create scripts for every engine; browser-safe |
 | `@axiumine/qpanel-common/connection/types` | the input types, the output type, `ConnectionInputError` and `MASK`; browser-safe |
 | `@axiumine/qpanel-common/db/schema` | the `Database` type (one table type per migrated table), the enums as constants and types, `SERVER_RENEWAL_MONTHS`, `CURRENCIES`, the schema name, `ADMIN_ID` (`'1'`, the singleton admin's id as text) |
 | `@axiumine/qpanel-common/db/createDatabase` | `createDatabase`, `createPool`, `createDatabaseFromDialect`, `DatabaseConfigError` |
@@ -362,9 +362,9 @@ if (options !== undefined) Sentry.init(options)
   `secret`, `plaintext`, `token`, `cookie`, `authorization`, `credential`, `apikey`, `socketlabs`, `masterkey`, `keygrip`,
   `datakey`, `wrappeddek`, `ciphertext`, `databaseurl`, `migratorurl`, `redisurl`, `connectionstring`, `connectionurl`,
   `connectionuri`, `useragent`, `forwardedfor` or `querystring`. So `hasSecret` and `secretId` go too.
-- **Every string** loses the credentials of URLs (database and Redis URLs up to the last `@`, so a password that is not
-  percent-encoded goes whole), the query strings and fragments of URLs and paths, `access:` / `refresh:` tokens, bearer headers
-  and the values of `token=`, `password=` and `secret=` pairs. `url`, `url.full`, `http.url`, `http.target` and `referer`
+- **Every string** loses the credentials of URLs (database and Redis URLs, `neo4j` and `bolt` included, up to the last `@`, so a
+  password that is not percent-encoded goes whole), the query strings and fragments of URLs and paths, `access:` / `refresh:` tokens, bearer headers
+  the values of `token=`, `password=`, `secret=` and `api_key=` pairs, and the value after `api-key:` or `apiKey:`. `url`, `url.full`, `http.url`, `http.target` and `referer`
   attributes are cut at the first `?` or `#`.
 - **Console breadcrumbs** keep their category, level and time and lose their message and data.
 - A cycle or an object referenced twice becomes `[Repeated]`; binary data, functions and objects deeper than 32 levels become
@@ -422,7 +422,8 @@ checkRoles('mongodb', ['readWrite@shop', 'myCustomRole']) // { known: ['readWrit
 - MongoDB entries are `role` or `role@db`; the role part is checked against the catalogue, the database part only for shape
   (`parseMongoRole`: no second `@`, none of `/ \ . " $ * < > : | ?`, no space). PostgreSQL entries are attributes (`LOGIN`) or
   predefined roles (`pg_monitor`), MySQL entries are privileges (`ALL PRIVILEGES`). Redis is one ACL rule string: anything that is
-  a single non-blank line is `known` (`isRedisAclRule`).
+  a single non-blank line is `known` (`isRedisAclRule`). Neo4j entries are its built-in roles (`reader`, `PUBLIC`), Qdrant
+  entries the access of an API key (`read_only`, `read_write`, `manage`).
 - The module, like the connection builders, runs in the browser (ADR-010): no `node:` import and no Node global, enforced by ESLint
   and `test/browserSafe.test.mts`.
 
@@ -441,7 +442,8 @@ The input is a plain description (`ConnectionInput`): the instance (`engine`, `t
 `params`), its `nodes` (`host`, `port`, `position`, optionally `nodeRole`), an optional `nodeChoice`, the `database` (`null` for a management account), the `user` (`username`,
 `hostPattern`, `roles`, `authDatabase`) and `password`. The output is a list of `{ id, kind, language, label, text, secret }`. The
 ids are stable and the same masked or revealed, so the SPA builds once, calls `revealSecret`, and builds again. `secret` is `false`
-only for the output that never holds the password (`mongodb.mongosh-flags`, which asks for it).
+only for the outputs that never hold the password: `mongodb.mongosh-flags` and `neo4j.cypher-shell-flags`, which ask for it, and
+`neo4j.uri`, `neo4j.env-uri` and `qdrant.url`, which are addresses without it.
 
 | Engine | Ids, in order |
 |---|---|
@@ -449,13 +451,16 @@ only for the output that never holds the password (`mongodb.mongosh-flags`, whic
 | PostgreSQL | `postgres.uri`, `postgres.dsn`, `postgres.psql`, `postgres.env`, `postgres.env-uri`, `postgres.jdbc`, `postgres.pool`, `postgres.create` |
 | MySQL | `mysql.uri`, `mysql.cli`, `mysql.jdbc`, `mysql.mysql2`, `mysql.env`, `mysql.env-uri`, `mysql.create` |
 | Redis | `redis.uri`, `redis.cli`, `redis.node`, `redis.ioredis`, `redis.create`; a Sentinel topology gets `redis.sentinel` and `redis.create` only |
+| Neo4j | `neo4j.uri`, `neo4j.cypher-shell`, `neo4j.cypher-shell-flags`, `neo4j.node`, `neo4j.env-uri`, `neo4j.env`, `neo4j.create` |
+| Qdrant | `qdrant.url`, `qdrant.curl`, `qdrant.node`, `qdrant.env`, `qdrant.create` |
 
 Escaping is the point of the module, and it is done per place the value lands: a URI percent-encodes user and password (also
 `! ' ( ) *`, which `encodeURIComponent` leaves bare); a shell command single-quotes (`'\''` for a quote); a JavaScript snippet uses
 `JSON.stringify` (plus U+2028 and U+2029); PostgreSQL doubles the quote of a literal (an `E'...'` string when there is a backslash)
 and the `"` of an identifier; MySQL doubles quote and backslash (not the backslash when `params.noBackslashEscapes` is `true`), and the backtick of an identifier,
 and in the database of a `GRANT` puts a backslash before `_`, `%` and `\`; a libpq DSN single-quotes;
-`redis-cli` gets a double-quoted word with `\xHH` for control characters. Tests run the shell outputs through `bash`, the JavaScript
+`redis-cli` gets a double-quoted word with `\xHH` for control characters; Cypher backslash-escapes the `\` and `'` of a literal,
+and doubles the backtick of a name and writes its backslashes as `\u005C`, since Neo4j replaces `\uXXXX` anywhere in a query. Tests run the shell outputs through `bash`, the JavaScript
 ones through a fake driver, the env blocks through `eval`, and the SQL ones through a statement splitter, with quotes, backslashes,
 `$`, backticks, spaces, `@:/?#%`, Unicode and line breaks in the user, the password and the database.
 
@@ -469,6 +474,12 @@ ones through a fake driver, the env blocks through `eval`, and the SQL ones thro
   65535, an empty user name or password, text with a control character (C0, DEL or C1: NUL, a tab, a line break and the escape
   character among them, since a generated command is pasted into a terminal) or a lone surrogate, in any field, a text param of the
   instance (`authSource`, `charset`, `collation`) included.
+- Neo4j: `tls` makes the scheme `neo4j+s`. The URI names no user and no password, which the drivers take apart from it. The create
+  script runs against the `system` database; `CREATE DATABASE` and `GRANT ROLE` need Enterprise Edition. Every role is granted,
+  one of your own included, except `PUBLIC`, which every user holds.
+- Qdrant has no users: `password` is the API key and `username`, the key's name, is written nowhere. `tls` makes the URL
+  `https`. The create script creates the collection with `curl`: `<VECTOR_SIZE>` and `<DISTANCE>` (and `<COLLECTION_NAME>` for a
+  key that names no collection) are to be filled in.
 - A MongoDB node on port 27017, the default, is written as its host alone wherever the hosts are listed (the URIs and the snippets
   built from them, `mongosh --host`, `MONGODB_HOSTS`); any other port is written. The other engines always write the port.
 - A node's IPv6 address is taken bare (`2001:db8::5`, as the services store it) or in brackets: the builders put the brackets on

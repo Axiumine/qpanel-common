@@ -31,7 +31,17 @@ const IDS = {
     'postgres.create'
   ],
   mysql: ['mysql.uri', 'mysql.cli', 'mysql.jdbc', 'mysql.mysql2', 'mysql.env', 'mysql.env-uri', 'mysql.create'],
-  redis: ['redis.uri', 'redis.cli', 'redis.node', 'redis.ioredis', 'redis.create']
+  redis: ['redis.uri', 'redis.cli', 'redis.node', 'redis.ioredis', 'redis.create'],
+  neo4j: [
+    'neo4j.uri',
+    'neo4j.cypher-shell',
+    'neo4j.cypher-shell-flags',
+    'neo4j.node',
+    'neo4j.env-uri',
+    'neo4j.env',
+    'neo4j.create'
+  ],
+  qdrant: ['qdrant.url', 'qdrant.curl', 'qdrant.node', 'qdrant.env', 'qdrant.create']
 } as const
 
 function deepFreeze<T>(value: T): T {
@@ -64,7 +74,7 @@ describe('buildConnectionOutputs', () => {
         expect(output.label).not.toBe('')
         expect(output.text).not.toBe('')
         expect(['uri', 'command', 'env', 'snippet', 'script']).toContain(output.kind)
-        expect(['text', 'shell', 'dotenv', 'javascript', 'sql', 'redis']).toContain(output.language)
+        expect(['text', 'shell', 'dotenv', 'javascript', 'sql', 'redis', 'cypher']).toContain(output.language)
         expect(Object.keys(output)).toEqual(['id', 'kind', 'language', 'label', 'text', 'secret'])
       }
     }
@@ -120,12 +130,18 @@ describe('buildConnectionOutputs', () => {
     }
   )
 
-  it('flags only the mongosh command that asks for the password as not holding it', () => {
+  it('flags only the commands that ask for the password, and the addresses without it, as not holding it', () => {
     const notSecret = DB_ENGINES.flatMap((engine) =>
       buildConnectionOutputs(connectionInput(engine)).filter((output) => !output.secret)
     )
 
-    expect(notSecret.map((output) => output.id)).toEqual(['mongodb.mongosh-flags'])
+    expect(notSecret.map((output) => output.id)).toEqual([
+      'mongodb.mongosh-flags',
+      'neo4j.uri',
+      'neo4j.cypher-shell-flags',
+      'neo4j.env-uri',
+      'qdrant.url'
+    ])
   })
 
   it('never echoes the password in the error for an input it refuses', () => {
@@ -176,6 +192,8 @@ describe('buildConnectionOutputs', () => {
     ).toBe(true)
     expect(outputById(buildConnectionOutputs(connectionInput('mysql')), 'mysql.uri').text.startsWith('mysql://')).toBe(true)
     expect(outputById(buildConnectionOutputs(connectionInput('redis')), 'redis.uri').text.startsWith('redis://')).toBe(true)
+    expect(outputById(buildConnectionOutputs(connectionInput('neo4j')), 'neo4j.uri').text.startsWith('neo4j://')).toBe(true)
+    expect(outputById(buildConnectionOutputs(connectionInput('qdrant')), 'qdrant.url').text.startsWith('http://')).toBe(true)
     expect(outputById(buildConnectionOutputs(connectionInput('mongodb')), 'mongodb.uri').text.startsWith('mongodb://')).toBe(
       true
     )

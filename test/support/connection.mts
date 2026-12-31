@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process'
 
 import { mongodbOutputs } from '../../src/connection/mongodb.mts'
 import { mysqlOutputs } from '../../src/connection/mysql.mts'
+import { neo4jOutputs } from '../../src/connection/neo4j.mts'
 import { postgresOutputs } from '../../src/connection/postgres.mts'
+import { qdrantOutputs } from '../../src/connection/qdrant.mts'
 import { redisOutputs } from '../../src/connection/redis.mts'
 import { resolveConnection, type ResolvedConnection } from '../../src/connection/resolve.mts'
 import {
@@ -375,7 +377,14 @@ export function secretFragments(password: string): string[] {
 
 export { MASK }
 
-const DEFAULT_PORTS: Record<DbEngine, number> = { mongodb: 27017, postgres: 5432, mysql: 3306, redis: 6379 }
+const DEFAULT_PORTS: Record<DbEngine, number> = {
+  mongodb: 27017,
+  postgres: 5432,
+  mysql: 3306,
+  redis: 6379,
+  neo4j: 7687,
+  qdrant: 6333
+}
 
 export interface InputOverrides {
   readonly instance?: Partial<InstanceDescription>
@@ -410,7 +419,9 @@ const UNCHECKED_BUILDERS: Readonly<Record<DbEngine, (resolved: ResolvedConnectio
   mongodb: mongodbOutputs,
   postgres: postgresOutputs,
   mysql: mysqlOutputs,
-  redis: redisOutputs
+  redis: redisOutputs,
+  neo4j: neo4jOutputs,
+  qdrant: qdrantOutputs
 }
 
 /**
@@ -464,4 +475,66 @@ export function rows(outputs: readonly ConnectionOutput[]): OutputRow[] {
 /** `text` with the password of the fixtures replaced by the mask, which is how every output but a few reads before the reveal. */
 export function masked(row: OutputRow, password: string, mask: string = MASK): OutputRow {
   return [row[0], row[1], row[2], row[3], row[4].replaceAll(password, mask), row[5]]
+}
+
+/**
+ * Neo4j's pre-parser, `UnicodeEscapeReplacementReader`: a `\uXXXX` is replaced anywhere in a query, before it is read, unless
+ * its backslash is itself escaped (an odd number of backslashes stands before it).
+ */
+export function replaceUnicodeEscapes(query: string): string {
+  let replaced = ''
+  let escaped = false
+
+  for (let index = 0; index < query.length; index++) {
+    const character = query[index] as string
+
+    if (!escaped && character === '\\' && query[index + 1] === 'u') {
+      const code = query.slice(index + 2, index + 6)
+
+      if (!/^[0-9a-fA-F]{4}$/.test(code)) throw new Error('not a unicode escape')
+
+      replaced += String.fromCharCode(parseInt(code, 16))
+      index += 5
+    } else {
+      escaped = !escaped && character === '\\'
+      replaced += character
+    }
+  }
+
+  return replaced
+}
+
+/** A bare word, a string literal or a backticked name. */
+export type CypherToken = string | { readonly string: string } | { readonly name: string }
+
+/**
+ * The statements of a create script as Neo4j reads them: the `\uXXXX` escapes replaced first, `//` comments dropped, and each
+ * statement cut into words, string literals and names. Anything else is refused, so a value that left its quotes shows.
+ */
+export function readCypher(script: string): CypherToken[][] {
+  const text = replaceUnicodeEscapes(script)
+  const token = /\s+|\/\/[^\n]*|'((?:\\['\\]|[^'\\])*)'|`((?:``|[^`])*)`|([A-Z]+)|(;)/y
+  const statements: CypherToken[][] = []
+  let current: CypherToken[] = []
+
+  while (token.lastIndex < text.length) {
+    const match = token.exec(text)
+
+    if (match === null) throw new Error('not Cypher a create script holds')
+
+    const [, literal, name, word, end] = match
+
+    if (literal !== undefined) current.push({ string: literal.replace(/\\(['\\])/g, '$1') })
+    if (name !== undefined) current.push({ name: name.replaceAll('``', '`') })
+    if (word !== undefined) current.push(word)
+
+    if (end !== undefined) {
+      statements.push(current)
+      current = []
+    }
+  }
+
+  if (current.length > 0) throw new Error('a statement with no end')
+
+  return statements
 }

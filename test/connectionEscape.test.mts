@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   bareHost,
   consistsOf,
+  cypherIdentifier,
+  cypherString,
   dsnValue,
   envAssignment,
   hasWhitespace,
@@ -258,6 +260,22 @@ describe('pgIdentifier and mysqlIdentifier', () => {
       expect(splitSql(`GRANT ${mysqlIdentifier(text)};`, 'mysql')).toHaveLength(1)
     }
   )
+})
+
+describe('cypherString and cypherIdentifier', () => {
+  it('escape the backslash and the quote of a literal', () => {
+    expect(cypherString('app')).toBe("'app'")
+    expect(cypherString("it's")).toBe("'it\\'s'")
+    expect(cypherString("a\\b'c\\'")).toBe("'a\\\\b\\'c\\\\\\''")
+    expect(cypherString('a`"b')).toBe("'a`\"b'")
+  })
+
+  it('double the backtick of a name, and write each backslash as its unicode escape', () => {
+    expect(cypherIdentifier('app')).toBe('`app`')
+    expect(cypherIdentifier('a`b`')).toBe('`a``b```')
+    expect(cypherIdentifier('a\\b\\')).toBe('`a\\u005Cb\\u005C`')
+    expect(cypherIdentifier('a"\'b')).toBe('`a"\'b`')
+  })
 })
 
 describe('dsnValue', () => {

@@ -103,7 +103,7 @@ type TextRule = readonly [pattern: RegExp, replacement: string]
 
 const CREDENTIAL_RULES: readonly TextRule[] = [
   // A database or Redis URL: everything up to the last `@` of the word, because a password is not always percent-encoded.
-  [/((?:postgres(?:ql)?|rediss?|mysql|mariadb|mongodb(?:\+srv)?):\/\/)\S*@/gi, `$1${FILTERED}@`],
+  [/((?:postgres(?:ql)?|rediss?|mysql|mariadb|mongodb(?:\+srv)?|(?:neo4j|bolt)(?:\+s(?:sc)?)?):\/\/)\S*@/gi, `$1${FILTERED}@`],
   // The user information of any other URL.
   [/(:\/\/)[^\s/?#]*@/g, `$1${FILTERED}@`]
 ]
@@ -113,7 +113,9 @@ const TEXT_RULES: readonly TextRule[] = [
   // The query string and the fragment of an absolute URL, or of a path that starts a word, quoted or not.
   [/((?::\/\/|(?<![\w.-])\/)[^\s?#]*)[?#]\S*/g, '$1'],
   // `token=`, `refresh_token.sig=`, `PGPASSWORD='…'` and their like, in a query, a cookie or a command.
-  [/((?:token|password|secret)[\w.]*=)(?:"[^"]*"?|'[^']*'?|[^&#\s"';,]+)/gi, `$1${FILTERED}`],
+  [/((?:token|password|secret|api[-_]?key)[\w.]*=)(?:"[^"]*"?|'[^']*'?|[^&#\s"';,]+)/gi, `$1${FILTERED}`],
+  // An `api-key:` header, Qdrant's in a `curl` command, and the `apiKey:` of a client's options.
+  [/(\bapi-?key:\s*["']?)[^\s"',;}]+/gi, `$1${FILTERED}`],
   // A bearer header. Eight characters at least, so that "bearer token" stays readable.
   [/(bearer\s+)[\w.~+/=:-]{8,}/gi, `$1${FILTERED}`],
   // A session token, `access:<uuid>` or `refresh:<uuid>`, whole or cut short.
@@ -124,7 +126,7 @@ const TEXT_RULES: readonly TextRule[] = [
   [/\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]*/g, FILTERED],
   // A JSON member whose name holds a credential word, whatever its value is: `"password":"…"`, `"refresh_token": 12`.
   [
-    /("[\w.-]*(?:token|password|passwd|secret|authorization)[\w.-]*"\s*:\s*)(?:"(?:[^"\\]|\\.)*"?|[^\s,}\]]+)/gi,
+    /("[\w.-]*(?:token|password|passwd|secret|authorization|api[-_]?key)[\w.-]*"\s*:\s*)(?:"(?:[^"\\]|\\.)*"?|[^\s,}\]]+)/gi,
     `$1"${FILTERED}"`
   ],
   // The values graphql-js quotes in its messages: `got invalid value "…"`, `…, found "…"`, `… value: "…"`, `Value "…" does not

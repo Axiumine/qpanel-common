@@ -8,6 +8,24 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-31
+
+Needs `qpanel-db-setup` 0.34.0.
+
+### Added
+
+- Database engines `neo4j` and `qdrant`: `DB_ENGINES` and `DbEngine` in `db/schema`.
+- `connection/outputs`: `neo4j.uri`, `neo4j.cypher-shell`, `neo4j.cypher-shell-flags`, `neo4j.node`, `neo4j.env-uri`,
+  `neo4j.env`, `neo4j.create`, and `qdrant.url`, `qdrant.curl`, `qdrant.node`, `qdrant.env`, `qdrant.create`.
+- `connection/types`: `OutputLanguage` has `cypher`.
+- `connection/defaults`: ports 7687 (Neo4j) and 6333 (Qdrant).
+- `catalogues/roles`: `NEO4J_ROLES`, `QDRANT_ROLES`, and their entries in `ROLE_CATALOGUES` and `checkRoles`.
+
+### Security
+
+- `observability/sentry`: the credentials of `neo4j` and `bolt` URLs (with `+s` and `+ssc`), and API keys (`api-key:`,
+  `apiKey:`, `...API_KEY=`, JSON members) are taken out of error reports.
+
 ## [0.38.0] - 2026-12-31
 
 Needs `qpanel-db-setup` 0.33.0.

@@ -100,6 +100,22 @@ export function mysqlGrantDatabase(value: string, partialRevokes: boolean): stri
   return mysqlIdentifier(partialRevokes ? value : value.replace(/[\\_%]/g, '\\$&'))
 }
 
+/**
+ * A Cypher string literal: single-quoted, with `\` and `'` backslash-escaped. Neo4j replaces `\uXXXX` anywhere in a query
+ * before it reads it, except where the backslash is itself escaped, so a doubled backslash keeps a `u` after it a letter.
+ */
+export function cypherString(value: string): string {
+  return `'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`
+}
+
+/**
+ * A Cypher name: backtick-quoted, with each backtick doubled. A backslash escapes nothing between backticks, but `\uXXXX` is
+ * replaced there too (`\u0060` would end the name), so each backslash is written as the escape of itself, `\u005C`.
+ */
+export function cypherIdentifier(value: string): string {
+  return `\`${value.replaceAll('\\', '\\u005C').replaceAll('`', '``')}\``
+}
+
 const DSN_BARE_CHARACTERS = `${LETTERS_AND_DIGITS}_.-`
 
 /** The value of a libpq `key=value` pair: bare when it is plain, otherwise single-quoted with `\` and `'` backslash-escaped. */

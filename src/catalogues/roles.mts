@@ -1,7 +1,7 @@
 import type { DbEngine } from '../db/schema.mjs'
 
 /**
- * The role catalogues of the four engines (plan §2): what the UI offers for `db_account.roles` and
+ * The role catalogues of the database engines (plan §2): what the UI offers for `db_account.roles` and
  * `app_database_user.roles`, and what `checkRoles` tells a known entry from a free one with.
  *
  * ⚠️ Browser-safe, like everything under `src/catalogues/` and `src/connection/` (ADR-010): pure functions, no `node:`
@@ -119,12 +119,20 @@ export const MYSQL_GLOBAL_PRIVILEGES = [
  */
 export const REDIS_ACL_EXAMPLES = ['on ~app:* +@all -@dangerous'] as const
 
+/** Neo4j's built-in roles. A role of one's own is a free entry. */
+export const NEO4J_ROLES = ['reader', 'editor', 'publisher', 'architect', 'admin', 'PUBLIC'] as const
+
+/** What a Qdrant API key allows: Qdrant has no users and no roles of its own to create. */
+export const QDRANT_ROLES = ['read_only', 'read_write', 'manage'] as const
+
 /** What the UI offers per engine. Redis holds examples of a free-form rule, see `REDIS_ACL_EXAMPLES`. */
 export const ROLE_CATALOGUES: Readonly<Record<DbEngine, readonly string[]>> = {
   mongodb: MONGODB_ROLES,
   postgres: POSTGRES_ROLES,
   mysql: MYSQL_PRIVILEGES,
-  redis: REDIS_ACL_EXAMPLES
+  redis: REDIS_ACL_EXAMPLES,
+  neo4j: NEO4J_ROLES,
+  qdrant: QDRANT_ROLES
 }
 
 /** What `checkRoles` makes of a list of entries, each kept in the order it came in. */
@@ -181,7 +189,9 @@ const IS_KNOWN: Readonly<Record<DbEngine, (entry: string) => boolean>> = {
   mongodb: isKnownMongoRole,
   postgres: (entry) => (POSTGRES_ROLES as readonly string[]).includes(entry),
   mysql: (entry) => (MYSQL_PRIVILEGES as readonly string[]).includes(entry),
-  redis: isRedisAclRule
+  redis: isRedisAclRule,
+  neo4j: (entry) => (NEO4J_ROLES as readonly string[]).includes(entry),
+  qdrant: (entry) => (QDRANT_ROLES as readonly string[]).includes(entry)
 }
 
 /**
@@ -189,7 +199,8 @@ const IS_KNOWN: Readonly<Record<DbEngine, (entry: string) => boolean>> = {
  * duplicate. It never throws and never rejects a free entry: the caller shows a warning for `unknown`.
  *
  * - MongoDB: `role` or `role@db`, the role part in `MONGODB_ROLES` and the shape valid (`parseMongoRole`).
- * - PostgreSQL and MySQL: an entry of `POSTGRES_ROLES` / `MYSQL_PRIVILEGES`, spelled exactly like it.
+ * - PostgreSQL, MySQL, Neo4j and Qdrant: an entry of `POSTGRES_ROLES`, `MYSQL_PRIVILEGES`, `NEO4J_ROLES` or `QDRANT_ROLES`,
+ *   spelled exactly like it.
  * - Redis: one ACL rule, which `isRedisAclRule` accepts; nothing about the rule itself is checked.
  */
 export function checkRoles(engine: DbEngine, roles: readonly string[]): RoleCheck {

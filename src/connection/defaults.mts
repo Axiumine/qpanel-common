@@ -1,7 +1,14 @@
 import type { DbEngine } from '../db/schema.mjs'
 
 /** The port a server of each engine listens on when its configuration names none. */
-const ENGINE_PORTS: Readonly<Record<DbEngine, number>> = { mongodb: 27017, redis: 6379, postgres: 5432, mysql: 3306 }
+const ENGINE_PORTS: Readonly<Record<DbEngine, number>> = {
+  mongodb: 27017,
+  redis: 6379,
+  postgres: 5432,
+  mysql: 3306,
+  neo4j: 7687,
+  qdrant: 6333
+}
 
 /** A Redis Sentinel is a process of its own, on a port of its own. */
 const SENTINEL_PORT = 26379

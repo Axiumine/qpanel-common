@@ -9,10 +9,12 @@ import {
   type MongoRole,
   MYSQL_GLOBAL_PRIVILEGES,
   MYSQL_PRIVILEGES,
+  NEO4J_ROLES,
   parseMongoRole,
   POSTGRES_ATTRIBUTES,
   POSTGRES_MEMBERSHIPS,
   POSTGRES_ROLES,
+  QDRANT_ROLES,
   REDIS_ACL_EXAMPLES,
   ROLE_CATALOGUES,
   type RoleCheck
@@ -149,6 +151,13 @@ describe('the catalogues', () => {
     expect(ROLE_CATALOGUES.postgres).toBe(POSTGRES_ROLES)
     expect(ROLE_CATALOGUES.mysql).toBe(MYSQL_PRIVILEGES)
     expect(ROLE_CATALOGUES.redis).toBe(REDIS_ACL_EXAMPLES)
+    expect(ROLE_CATALOGUES.neo4j).toBe(NEO4J_ROLES)
+    expect(ROLE_CATALOGUES.qdrant).toBe(QDRANT_ROLES)
+  })
+
+  it('lists the built-in roles of Neo4j and the accesses of a Qdrant key', () => {
+    expect(NEO4J_ROLES).toEqual(['reader', 'editor', 'publisher', 'architect', 'admin', 'PUBLIC'])
+    expect(QDRANT_ROLES).toEqual(['read_only', 'read_write', 'manage'])
   })
 })
 
@@ -283,6 +292,17 @@ describe('checkRoles', () => {
     ).toEqual({
       known: ['on ~app:* +@all -@dangerous', 'whatever this is'],
       unknown: ['', '   ', '+@read\n+@write', '+@read\r']
+    })
+  })
+
+  it('sorts Neo4j and Qdrant entries: known as the catalogue spells them, anything else free', () => {
+    expect(checkRoles('neo4j', ['reader', 'PUBLIC', 'public', 'Reader', 'custom', 'read_only'])).toEqual({
+      known: ['reader', 'PUBLIC'],
+      unknown: ['public', 'Reader', 'custom', 'read_only']
+    })
+    expect(checkRoles('qdrant', ['manage', 'read_only', 'READ_ONLY', 'reader', ''])).toEqual({
+      known: ['manage', 'read_only'],
+      unknown: ['READ_ONLY', 'reader', '']
     })
   })
 
