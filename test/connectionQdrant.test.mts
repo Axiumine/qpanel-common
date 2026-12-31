@@ -10,7 +10,7 @@ const BODY = '{"vectors": {"size": <VECTOR_SIZE>, "distance": "<DISTANCE>"}}'
 
 const NOTE = '# Replace <VECTOR_SIZE> with the length of your vectors, and <DISTANCE> with Cosine, Euclid, Dot or Manhattan.'
 
-/** Runs the client snippet and returns what it built the client with, then what it asked it. */
+/** Runs the client snippet and returns what it built the client with, then the call it made on it. */
 async function clientCalls(snippet: string): Promise<unknown[]> {
   const calls: unknown[] = []
 
@@ -19,8 +19,8 @@ async function clientCalls(snippet: string): Promise<unknown[]> {
       calls.push(options)
 
       return {
-        getCollection: (name: string) => calls.push(name),
-        getCollections: () => calls.push(null)
+        getCollection: (name: string) => calls.push(['getCollection', name]),
+        getCollections: () => calls.push(['getCollections'])
       }
     }
   })
@@ -81,7 +81,7 @@ describe('Qdrant outputs', () => {
 
     expect(text('qdrant.url')).toBe(url)
     expect(text('qdrant.curl')).toBe(`curl '${url}/collections' -H 'api-key: ${MASK}'`)
-    expect(await clientCalls(text('qdrant.node'))).toEqual([{ url, port: 6333, apiKey: MASK }, null])
+    expect(await clientCalls(text('qdrant.node'))).toEqual([{ url, port: 6333, apiKey: MASK }, ['getCollections']])
     expect(text('qdrant.env')).toBe([`QDRANT_URL='${url}'`, `QDRANT_API_KEY='${MASK}'`].join('\n'))
     expect(shellCall(text('qdrant.create'), 'curl').args[2]).toBe(`${url}/collections/<COLLECTION_NAME>`)
   })
@@ -93,7 +93,7 @@ describe('Qdrant outputs', () => {
 
     expect(await clientCalls(outputById(outputs, 'qdrant.node').text)).toEqual([
       { url: 'https://[2001:db8::1]:443', port: 443, apiKey: 'xS3cret-Pw' },
-      'shop'
+      ['getCollection', 'shop']
     ])
   })
 
@@ -109,7 +109,10 @@ describe('Qdrant outputs', () => {
       expect(decodeURIComponent(target.slice(`${url}/collections/`.length))).toBe(text)
       expect(header).toEqual(['-H', `api-key: ${text}`])
       expect(create).toEqual(['-X', 'PUT', target, '-H', `api-key: ${text}`, '-H', 'Content-Type: application/json', '-d', BODY])
-      expect(await clientCalls(outputById(outputs, 'qdrant.node').text)).toEqual([{ url, port: 6333, apiKey: text }, text])
+      expect(await clientCalls(outputById(outputs, 'qdrant.node').text)).toEqual([
+        { url, port: 6333, apiKey: text },
+        ['getCollection', text]
+      ])
       expect(envVariables(outputById(outputs, 'qdrant.env').text, ['QDRANT_API_KEY', 'QDRANT_COLLECTION'])).toEqual(
         text.includes("'") ? {} : { QDRANT_API_KEY: text, QDRANT_COLLECTION: text }
       )
