@@ -16,6 +16,7 @@ What "notable" means for a published library: an entry earns a place here if it 
 
 - Development tooling only: `tar` (under `node-gyp`) is held on 8.2.1 or later (CVE-2026-161970) and `minimatch`
   is locked at 11.0.31 (CVE-2026-162207). No change to `dist/`.
+- Development tooling only: `js-yaml` 4 is locked at 4.3.3 (CVE-2026-162278). No change to `dist/`.
 
 ## [0.37.0] - 2026-12-28
 
